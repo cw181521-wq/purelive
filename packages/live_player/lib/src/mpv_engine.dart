@@ -334,9 +334,16 @@ final class MpvEngine
       // Keep receiving a live source while its viewer is behind the live
       // edge. A short forward window would stop ingest during a long rewind.
       final bufferProfile = media.bufferProfile ?? LiveBufferProfile.forSite(null);
+      final pathLower = media.uri.path.toLowerCase();
+      final isHls = !media.onDemand && (pathLower.endsWith('.m3u8') || media.uri.toString().toLowerCase().contains('.m3u8'));
+      final isLocalFlv = !media.onDemand && media.uri.host == '127.0.0.1' && pathLower.endsWith('.flv');
+      final probe = mpvProbeValues();
       await _setProperties({
         'cache-secs': diskRewind ? '86400' : '${bufferProfile.cacheSecs}',
         'demuxer-readahead-secs': '${bufferProfile.readaheadSecs}',
+        'demuxer-lavf-probesize': isLocalFlv ? '524288' : probe.probeSize,
+        'demuxer-lavf-analyzeduration': isLocalFlv ? '0.5' : probe.analyzeDuration,
+        'demuxer-lavf-o': isHls ? 'live_start_index=-1' : '',
         'cache-on-disk': diskRewind ? 'yes' : 'no',
         if (diskRewind) ...{
           'demuxer-cache-dir': Directory.systemTemp.path,

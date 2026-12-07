@@ -342,6 +342,7 @@ final class PlaybackSession {
   int _retryRounds = 0;
   bool _engineRecreated = false;
   bool _presentationVisible = true;
+  DateTime? _lastEdgeReconnectAt;
 
   /// Recovery attempts in a row ([PlaybackState.recovery]): counted by
   /// [_recover] and every retry round, reset by the user's reopenings and
@@ -700,7 +701,11 @@ final class PlaybackSession {
   }
 
   /// Immediately catches up to the live edge by seeking within the current buffer.
-  Future<bool> chaseLiveEdge() async {
+  ///
+  /// When [reconnectIfAtEdge] is true and local buffer has no forward headroom to
+  /// skip, triggers a soft reconnect of the active line (throttled) to pull a
+  /// fresh CDN edge keyframe.
+  Future<bool> chaseLiveEdge({bool reconnectIfAtEdge = true}) async {
     if (_disposed ||
         interruptionHeld ||
         _engine is! LiveLatencyControl ||
@@ -709,7 +714,16 @@ final class PlaybackSession {
         _state.recovery != 0) {
       return false;
     }
-    return await _chaser.chaseNow();
+    if (await _chaser.chaseNow()) return true;
+    if (!reconnectIfAtEdge || _state.status != PlaybackStatus.playing) return false;
+    final plan = _plan;
+    if (plan == null || _state.lineIndex < 0 || _state.lineIndex >= plan.sources.length) return false;
+    final now = clock.now();
+    final last = _lastEdgeReconnectAt;
+    if (last != null && now.difference(last) < const Duration(seconds: 4)) return false;
+    _lastEdgeReconnectAt = now;
+    await selectLine(_state.lineIndex);
+    return !_disposed;
   }
 
   /// Plays an on-demand source at [rate] (1 = normal) where the engine can
@@ -1070,7 +1084,10 @@ final class PlaybackSession {
               queryPolicy: plan.queryPolicyFor(source),
               variantSelector: plan.variantSelectorFor(source),
               onRenewed: (line) {
-                if (_current(session)) _emit(_state.copyWith(line: line));
+                if (_current(session)) {
+                  _emit(_state.copyWith(line: line));
+                  _chaser.onUpstreamRenewed();
+                }
               },
               onDemand: plan.onDemand,
               start: plan.start,

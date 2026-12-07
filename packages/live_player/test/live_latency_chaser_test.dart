@@ -108,29 +108,29 @@ void main() {
 
       // Mild lag triggers proportional acceleration (1.06x -> 1.14x -> 1.25x) and
       // stays active until dropping to chaseStopSecs.
-      buffer = 3.0;
+      buffer = 2.6;
       await chaser.sample();
       expect(rate, 1.06);
       expect(lastChasing, isTrue);
-      expect(lastLatency, 3.0);
+      expect(lastLatency, 2.6);
 
-      buffer = 1.5; // above chaseStopSecs (1.0), hysteresis keeps chasing
+      buffer = 1.3; // above chaseStopSecs (0.9), hysteresis keeps chasing
       await chaser.sample();
       expect(rate, 1.06);
       expect(lastChasing, isTrue);
 
-      buffer = 1.0; // reaches chaseStopSecs -> restores 1.0x
+      buffer = 0.9; // reaches chaseStopSecs -> restores 1.0x
       await chaser.sample();
       expect(rate, 1.0);
       expect(lastChasing, isFalse);
 
       // Higher lag uses 1.14x / 1.25x.
-      buffer = 4.0;
+      buffer = 3.2;
       await chaser.sample();
       expect(rate, 1.14);
       expect(lastChasing, isTrue);
 
-      buffer = 5.5;
+      buffer = 5.0;
       await chaser.sample();
       expect(rate, 1.25);
       expect(lastChasing, isTrue);
@@ -167,9 +167,9 @@ void main() {
 
     engine.bufferSeconds = 6.5;
     expect(await session.chaseLiveEdge(), isTrue);
-    expect(engine.edgeSeekMargins.single, const Duration(milliseconds: 1800));
-    expect(session.liveLatencySeconds, closeTo(1.8, 0.01));
-    expect(session.liveLatencyListenable.value, closeTo(1.8, 0.01));
+    expect(engine.edgeSeekMargins.single, const Duration(milliseconds: 1300));
+    expect(session.liveLatencySeconds, closeTo(1.3, 0.01));
+    expect(session.liveLatencyListenable.value, closeTo(1.3, 0.01));
     expect(session.state.liveChasing, isFalse);
 
     // Seeking far back into live rewind pauses auto-chasing; returning near live edge clears it.
@@ -187,5 +187,46 @@ void main() {
 
     session.setPresentationVisible(visible: false);
     session.setLiveChaseMode(LiveChaseMode.off);
+  });
+
+  test('LiveLatencyChaser drains initial GOP burst faster during warmup and tightens aggressive seeks', () async {
+    var now = DateTime(2026, 1, 1, 12);
+    await withClock(Clock(() => now), () async {
+      double? buffer = 2.2;
+      var rate = 1.0;
+      Duration? lastMargin;
+      final chaser = LiveLatencyChaser(
+        readBuffer: () async => buffer,
+        setRate: (value) async => rate = value,
+        seekEdge: (margin) async {
+          lastMargin = margin;
+          return true;
+        },
+        canPoll: () => true,
+        onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {},
+      )
+        ..configure(profile: LiveBufferProfile.forSite('huya'), mode: LiveChaseMode.smooth)
+        ..start();
+
+      // Within 12s cold-start warmup, even mild excess drains at 1.18x+.
+      await chaser.sample();
+      expect(rate, 1.18);
+
+      // After warmup expires, the same mild excess drops back to steady 1.06x.
+      now = now.add(const Duration(seconds: 15));
+      await chaser.sample();
+      expect(rate, 1.06);
+
+      // Upstream splice handover re-arms warmup briefly.
+      chaser.onUpstreamRenewed();
+      await chaser.sample();
+      expect(rate, 1.18);
+
+      // Aggressive mode uses tighter 0.75x margin (~675 ms for domestic sites).
+      chaser.configure(profile: LiveBufferProfile.forSite('huya'), mode: LiveChaseMode.aggressive);
+      await chaser.sample();
+      expect(lastMargin, const Duration(milliseconds: 675));
+      chaser.stop();
+    });
   });
 }

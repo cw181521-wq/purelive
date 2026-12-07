@@ -17,6 +17,7 @@ final class LiveLatencyChaser {
     required this.onUpdate,
     this.pollInterval = const Duration(seconds: 1),
     this.bufferingCooldown = const Duration(seconds: 8),
+    this.warmupWindow = const Duration(seconds: 12),
   });
 
   /// Reads the buffered seconds ahead of live playback.
@@ -40,6 +41,10 @@ final class LiveLatencyChaser {
   /// Cooldown after a buffering stall before acceleration may resume.
   final Duration bufferingCooldown;
 
+  /// Initial warmup window after open/handover where catching up uses stronger
+  /// acceleration to drain the initial GOP burst quickly.
+  final Duration warmupWindow;
+
   LiveBufferProfile _profile = LiveBufferProfile.forSite(null);
   LiveChaseMode _mode = LiveChaseMode.smooth;
   Timer? _timer;
@@ -47,6 +52,7 @@ final class LiveLatencyChaser {
   bool _sampling = false;
   bool _userRewound = false;
   DateTime? _cooldownUntil;
+  DateTime? _warmupUntil;
   double? _latencySeconds;
   bool _chasing = false;
   double _rate = 1.0;
@@ -82,10 +88,17 @@ final class LiveLatencyChaser {
     _timer?.cancel();
     _userRewound = false;
     _cooldownUntil = null;
+    _warmupUntil = clock.now().add(warmupWindow);
     _latencySeconds = null;
     _chasing = false;
     _rate = 1.0;
     _timer = Timer.periodic(pollInterval, (_) => unawaited(sample()));
+  }
+
+  /// Re-arms a brief fast catch-up window after an upstream splice handover.
+  void onUpstreamRenewed() {
+    if (_timer == null || _userRewound) return;
+    _warmupUntil = clock.now().add(const Duration(seconds: 8));
   }
 
   /// Stops sampling and resets internal state (e.g. on pause/stop/dispose).
@@ -93,6 +106,7 @@ final class LiveLatencyChaser {
     _generation++;
     _timer?.cancel();
     _timer = null;
+    _warmupUntil = null;
     _chasing = false;
     if (resetRate && _rate != 1.0) {
       _rate = 1.0;
@@ -166,9 +180,10 @@ final class LiveLatencyChaser {
         if (_rate != 1.0) await _setRateSafe(1.0, generation);
         _chasing = false;
         if (buf > _profile.chaseStartSecs) {
-          final ok = await seekEdge(_marginDuration(_profile.edgeMarginSecs));
+          final tightMargin = (_profile.edgeMarginSecs * 0.75).clamp(0.6, _profile.edgeMarginSecs);
+          final ok = await seekEdge(_marginDuration(tightMargin));
           if (generation == _generation && ok) {
-            _latencySeconds = _quantize(await readBuffer() ?? _profile.edgeMarginSecs);
+            _latencySeconds = _quantize(await readBuffer() ?? tightMargin);
           }
         }
         if (generation == _generation) _emit();
@@ -191,11 +206,17 @@ final class LiveLatencyChaser {
       final shouldChase = buf > _profile.chaseStartSecs || (_chasing && buf > _profile.chaseStopSecs);
       if (shouldChase) {
         final excess = buf - _profile.chaseStartSecs;
-        final targetRate = excess >= 3.0
-            ? 1.25
-            : excess >= 1.2
-            ? 1.14
-            : 1.06;
+        final inWarmup = _warmupUntil != null && clock.now().isBefore(_warmupUntil!);
+        final double targetRate;
+        if (inWarmup) {
+          targetRate = excess >= 2.0 ? 1.25 : 1.18;
+        } else {
+          targetRate = excess >= 3.0
+              ? 1.25
+              : excess >= 1.2
+              ? 1.14
+              : 1.06;
+        }
         if (_rate != targetRate) {
           await _setRateSafe(targetRate, generation);
         }
