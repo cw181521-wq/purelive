@@ -201,6 +201,7 @@ final class MpvEngineConfig {
       'demuxer-max-back-bytes': '${(liveRewindEnabled ? 32 : 4) * 1024 * 1024}',
       'demuxer-donate-buffer': 'no',
       'demuxer-readahead-secs': '2',
+      'audio-pitch-correction': 'yes',
       'network-timeout': '15',
       // Leave a failing hardware decoder after the first failing frame.
       'hwdec-software-fallback': '1',

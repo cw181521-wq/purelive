@@ -1,0 +1,161 @@
+# Builds PureLive for Windows x64 on GitHub-hosted Windows runners:
+#   - Verifies repository static gates and modified package unit tests
+#   - Fetches pinned NuGet and Windows FFmpeg bundles
+#   - Compiles Release executable and packages a portable ZIP artifact
+name: Windows Build
+
+on:
+  push:
+    branches:
+      - master
+      - main
+  workflow_dispatch:
+    inputs:
+      run_tests:
+        description: Run unit tests for modified Dart/Flutter packages before building
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  build-windows:
+    name: Windows x64 Release
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Read toolchain versions
+        id: toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $envMap = @{}
+          Get-Content -LiteralPath 'toolchain.env' | ForEach-Object {
+            if ($_ -match '^([A-Z0-9_]+)=(.+)$') {
+              $envMap[$Matches[1]] = $Matches[2].Trim()
+            }
+          }
+          "FLUTTER_VERSION=$($envMap['FLUTTER_VERSION'])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "NUGET_VERSION=$($envMap['NUGET_VERSION'])" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+          $pubspec = Get-Content -LiteralPath 'apps/pure_live/pubspec.yaml' | Select-String '^version:\s*([0-9.]+)\+([0-9]+)\s*$'
+          if (-not $pubspec) { throw 'Could not parse version from apps/pure_live/pubspec.yaml' }
+          $version = $pubspec.Matches[0].Groups[1].Value
+          $build = $pubspec.Matches[0].Groups[2].Value
+          "artifact_name=PureLive-$version-$build-windows-x64" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Setup NuGet
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $toolDir = Join-Path $env:RUNNER_TEMP 'purelive-tools'
+          New-Item -ItemType Directory -Force -Path $toolDir | Out-Null
+          $nugetExe = Join-Path $toolDir 'nuget.exe'
+          $url = "https://dist.nuget.org/win-x86-commandline/v$($env:NUGET_VERSION)/nuget.exe"
+          Write-Host "Downloading NuGet $($env:NUGET_VERSION) from $url"
+          Invoke-WebRequest -Uri $url -OutFile $nugetExe
+          $toolDir | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - name: Prepare Flutter SDK, packages, and Windows FFmpeg
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python tools/flutter_sdk/prepare.py --apply
+          if ($LASTEXITCODE -ne 0) { throw 'prepare.py --apply failed' }
+          flutter --version
+          if ($LASTEXITCODE -ne 0) { throw 'flutter --version failed' }
+          flutter pub get --enforce-lockfile
+          if ($LASTEXITCODE -ne 0) { throw 'flutter pub get failed' }
+          pwsh -NoProfile -File tools/ffmpeg_kit/fetch.ps1 windows
+          if ($LASTEXITCODE -ne 0) { throw 'Windows FFmpeg fetch failed' }
+
+      - name: Run static gates
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($script in @('tools/gate/check_deps.py', 'tools/gate/check_fixtures.py', 'tools/gate/check_ui_structure.py')) {
+            python $script
+            if ($LASTEXITCODE -ne 0) { throw "Static gate failed: $script" }
+          }
+
+      - name: Run modified package tests
+        if: ${{ inputs.run_tests != false }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store')) {
+            Write-Host "Testing $pkg..."
+            Push-Location $pkg
+            try {
+              $usesFlutter = Select-String -LiteralPath 'pubspec.yaml' -Pattern '^\s+sdk:\s+flutter\s*$' -Quiet
+              if ($usesFlutter) {
+                flutter test
+              } else {
+                dart test
+              }
+              if ($LASTEXITCODE -ne 0) { throw "Tests failed in $pkg" }
+            } finally {
+              Pop-Location
+            }
+          }
+
+      - name: Build Windows Release
+        working-directory: apps/pure_live
+        run: |
+          $ErrorActionPreference = 'Stop'
+          flutter build windows --release
+          if ($LASTEXITCODE -ne 0) { throw 'flutter build windows --release failed' }
+
+      - name: Package portable Windows archive
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $name = '${{ steps.toolchain.outputs.artifact_name }}'
+          $releaseDir = Resolve-Path 'apps/pure_live/build/windows/x64/runner/Release'
+          $exePath = Join-Path $releaseDir 'pure_live.exe'
+          if (-not (Test-Path -LiteralPath $exePath)) {
+            throw "Expected executable not found at $exePath"
+          }
+
+          $outDir = Join-Path (Get-Location) 'out'
+          New-Item -ItemType Directory -Force -Path $outDir | Out-Null
+
+          $stageDir = Join-Path $env:RUNNER_TEMP "$name-portable"
+          if (Test-Path -LiteralPath $stageDir) {
+            Remove-Item -LiteralPath $stageDir -Recurse -Force
+          }
+          New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
+
+          Get-ChildItem -LiteralPath $releaseDir -Force |
+            Where-Object { $_.Name -ne 'UserData' -and $_.Extension -ne '.log' } |
+            Copy-Item -Destination $stageDir -Recurse -Force
+
+          $zipPath = Join-Path $outDir "$name-portable.zip"
+          Compress-Archive -Path "$stageDir\*" -DestinationPath $zipPath -Force
+
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+          "$hash  $name-portable.zip" | Out-File -FilePath (Join-Path $outDir 'SHA256SUMS.txt') -Encoding utf8
+          Get-ChildItem -LiteralPath $outDir | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ always() }}
+        with:
+          name: ${{ steps.toolchain.outputs.artifact_name }}-portable
+          path: out/
+          if-no-files-found: warn
+          retention-days: 14

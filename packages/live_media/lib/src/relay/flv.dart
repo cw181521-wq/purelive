@@ -130,7 +130,7 @@ final class FlvFramer {
         final dataOffset = ByteData.sublistView(_buffer, _start + 5, _start + 9).getUint32(0);
         if (dataOffset < 9 || dataOffset > 1024) throw FormatException('Bad FLV header length $dataOffset');
         if (available < dataOffset + 4) break;
-        packets.add(Uint8List.fromList(Uint8List.sublistView(_buffer, _start, _start + dataOffset + 4)));
+        packets.add(_buffer.sublist(_start, _start + dataOffset + 4));
         _start += dataOffset + 4;
         _headerDone = true;
         continue;
@@ -143,7 +143,7 @@ final class FlvFramer {
       final size = (_buffer[_start + 1] << 16) | (_buffer[_start + 2] << 8) | _buffer[_start + 3];
       final total = FlvTag.headerLength + size + 4;
       if (available < total) break;
-      packets.add(Uint8List.fromList(Uint8List.sublistView(_buffer, _start, _start + total)));
+      packets.add(_buffer.sublist(_start, _start + total));
       _start += total;
     }
     if (_start == _end) {

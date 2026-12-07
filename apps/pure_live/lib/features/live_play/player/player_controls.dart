@@ -143,6 +143,7 @@ final class PlayerBarActions {
     this.pickersInBar = false,
     this.overPanel = false,
     this.reduced = false,
+    this.controlsVisible = true,
   });
 
   /// The room.
@@ -214,6 +215,9 @@ final class PlayerBarActions {
   /// the way out and the room's buttons, without audio only, cast and the
   /// mini window that need a picture (docs/A-界面设计/A07-直播间界面/A07.7-直播间的状态 c6).
   final bool reduced;
+
+  /// Whether the controls overlay is currently shown on screen.
+  final bool controlsVisible;
 
   /// These actions for the [reduced] top bar.
   PlayerBarActions reducedCopy() => PlayerBarActions(
@@ -718,6 +722,11 @@ class PlayerBottomBar extends ConsumerWidget {
       },
       icon: const Icon(AppIcons.refresh),
     );
+    final chase = LiveChaseButton(
+      controller: controller,
+      visible: actions.controlsVisible,
+      onInteract: actions.onInteract,
+    );
     final danmaku = [
       if (display) ...[
         VideoIconButton(
@@ -760,7 +769,7 @@ class PlayerBottomBar extends ConsumerWidget {
     return switch (arrangement) {
       ControlsArrangement.inline => _bar(
         _InlineRow(
-          left: [playPause, refresh, ...danmaku],
+          left: [playPause, refresh, chase, ...danmaku],
           right: [
             if (actions.pickersInBar) streams,
             ?orientation,
@@ -780,7 +789,7 @@ class PlayerBottomBar extends ConsumerWidget {
       ControlsArrangement.landscape => _bar(
         LayoutBuilder(
           builder: (context, constraints) {
-            final left = [playPause, refresh, follow, ...danmaku];
+            final left = [playPause, refresh, chase, follow, ...danmaku];
             final right = [
               streams,
               ?orientation,
@@ -863,7 +872,7 @@ class PlayerBottomBar extends ConsumerWidget {
                     // the fullscreen in its place.
                     child: _InlineRow(
                       key: const ValueKey('live-play-bottom-second-row'),
-                      left: [playPause, refresh, ...danmaku],
+                      left: [playPause, refresh, chase, ...danmaku],
                       right: [
                         if (actions.portraitStream) PortraitModeButton(onMenu: actions.onMenu),
                         ?orientation,

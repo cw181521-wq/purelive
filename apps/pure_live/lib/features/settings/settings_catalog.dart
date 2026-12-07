@@ -1052,6 +1052,34 @@ List<SettingsEntry> _build() {
       desc: 'enable_live_play_right_edge_switch_subtitle',
       keywords: ['右缘', '边缘', '手势', '切换直播间', 'edge', 'swipe', 'switch room'],
     )
+    ..choice<String>(
+      'live_chase_mode',
+      'settings_live_chase_mode',
+      Settings.liveChaseMode,
+      AppIcons.settingsQuality,
+      () => _keyed(
+        const {
+          'smooth': 'live_chase_mode_smooth',
+          'aggressive': 'live_chase_mode_aggressive',
+          'off': 'live_chase_mode_off',
+        },
+        const {
+          'smooth': 'live_chase_mode_smooth_desc',
+          'aggressive': 'live_chase_mode_aggressive_desc',
+          'off': 'live_chase_mode_off_desc',
+        },
+      ),
+      desc: 'settings_live_chase_mode_desc',
+      keywords: ['追帧', '延迟', '低延迟', '倍速', 'chase', 'latency', 'live'],
+    )
+    ..toggle(
+      'live_danmaku_sync',
+      'enable_live_danmaku_sync',
+      Settings.liveDanmakuSync,
+      AppIcons.settingsQuality,
+      desc: 'enable_live_danmaku_sync_subtitle',
+      keywords: ['弹幕同步', '剧透', '延迟', '弹幕延迟', 'danmaku', 'sync', 'spoiler'],
+    )
     ..toggle(
       'live_play_rewind',
       'enable_live_play_rewind',

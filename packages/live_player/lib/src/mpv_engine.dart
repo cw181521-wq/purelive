@@ -7,6 +7,7 @@ import 'package:live_player/src/buffering_probe.dart';
 import 'package:live_player/src/diagnostics.dart';
 import 'package:live_player/src/engine.dart';
 import 'package:live_player/src/frame_rate.dart';
+import 'package:live_player/src/live_buffer_profile.dart';
 import 'package:live_player/src/mpv_input.dart';
 import 'package:live_player/src/mpv_options.dart';
 import 'package:live_player/src/playback_stats.dart';
@@ -50,7 +51,14 @@ MpvPlatform? mpvPlatformOf(TargetPlatform platform) => switch (platform) {
 ///   `vid=no`; Android does not re-send `vid=auto` after an open.
 /// - Windows reports presented frames (the fork's `frameRevision`).
 final class MpvEngine
-    implements PlayerEngine, PlaybackRate, PlaybackStatsSource, VolumeGainControl, LiveRewindCache, LiveRewindStorage {
+    implements
+        PlayerEngine,
+        PlaybackRate,
+        PlaybackStatsSource,
+        VolumeGainControl,
+        LiveRewindCache,
+        LiveRewindStorage,
+        LiveLatencyControl {
   new _(
     this.player,
     this.controller,
@@ -294,6 +302,17 @@ final class MpvEngine
     }
   }
 
+  Future<void> _setProperties(Map<String, String> properties) async {
+    if (properties.isEmpty) return;
+    final native = player.platform;
+    if (native is! NativePlayer) return;
+    await native.waitForPlayerInitialization;
+    await native.waitForVideoControllerInitializationIfAttached;
+    await Future.wait<void>([
+      for (final MapEntry(:key, :value) in properties.entries) native.setPropertyAsync(key, value),
+    ]);
+  }
+
   @override
   Future<void> open(EngineMedia media) async {
     _rewindBudget.reset();
@@ -314,15 +333,19 @@ final class MpvEngine
       // A reused engine must not carry a previous live cache into VOD.
       // Keep receiving a live source while its viewer is behind the live
       // edge. A short forward window would stop ingest during a long rewind.
-      await _setProperty('cache-secs', diskRewind ? '86400' : '6');
-      await _setProperty('cache-on-disk', diskRewind ? 'yes' : 'no');
-      if (diskRewind) {
-        await _setProperty('demuxer-cache-dir', Directory.systemTemp.path);
-        await _setProperty('demuxer-cache-unlink-files', 'immediate');
-      }
-      await _setProperty('hwdec', decoder);
-      await _setProperty('http-proxy', media.proxyUrl);
-      await _setProperty('volume-gain', '${(_roomGainDb ?? config.volumeGainDb).clamp(-12, 12)}');
+      final bufferProfile = media.bufferProfile ?? LiveBufferProfile.forSite(null);
+      await _setProperties({
+        'cache-secs': diskRewind ? '86400' : '${bufferProfile.cacheSecs}',
+        'demuxer-readahead-secs': '${bufferProfile.readaheadSecs}',
+        'cache-on-disk': diskRewind ? 'yes' : 'no',
+        if (diskRewind) ...{
+          'demuxer-cache-dir': Directory.systemTemp.path,
+          'demuxer-cache-unlink-files': 'immediate',
+        },
+        'hwdec': decoder,
+        'http-proxy': media.proxyUrl,
+        'volume-gain': '${(_roomGainDb ?? config.volumeGainDb).clamp(-12, 12)}',
+      });
       await _setExternalAudio(media.audio);
       _trace('load-request');
       await openMpvMediaInput(
@@ -386,10 +409,9 @@ final class MpvEngine
     return !_disposed && _hasSource && current == _diagnosticOpens ? stats : const PlaybackStats();
   }
 
-  @override
-  Future<List<LiveRewindRange>> readLiveSeekRanges() async {
+  Future<List<LiveRewindRange>> _readCacheSeekRanges() async {
     final native = player.platform;
-    if (_disposed || !_hasSource || !config.liveRewindEnabled || native is! NativePlayer) return const [];
+    if (_disposed || !_hasSource || native is! NativePlayer) return const [];
     final current = _diagnosticOpens;
     try {
       final ranges = await native.getCacheSeekRangesAsync();
@@ -404,6 +426,52 @@ final class MpvEngine
       ];
     } on Object {
       return const [];
+    }
+  }
+
+  @override
+  Future<List<LiveRewindRange>> readLiveSeekRanges() async {
+    if (!config.liveRewindEnabled) return const [];
+    return _readCacheSeekRanges();
+  }
+
+  @override
+  Future<double?> readLiveBufferSeconds() async {
+    if (_disposed || !_hasSource) return null;
+    final current = _diagnosticOpens;
+    try {
+      final raw = (await _readProperty('demuxer-cache-duration').timeout(const Duration(milliseconds: 500))).trim();
+      if (_disposed || !_hasSource || current != _diagnosticOpens || raw.isEmpty) return null;
+      final value = double.tryParse(raw);
+      return value != null && value.isFinite && value >= 0 ? value : null;
+    } on Object {
+      return null;
+    }
+  }
+
+  @override
+  Future<bool> seekToLiveEdge({Duration margin = const Duration(seconds: 1)}) async {
+    final ranges = await _readCacheSeekRanges();
+    if (ranges.isEmpty) return false;
+    final current = _diagnosticOpens;
+    final pos = player.state.position;
+    LiveRewindRange? selected;
+    for (final range in ranges) {
+      if (range.contains(pos) && (selected == null || range.end > selected.end)) {
+        selected = range;
+      }
+    }
+    selected ??= ranges.reduce((a, b) => a.end >= b.end ? a : b);
+    if (selected.end <= selected.start) return false;
+    final safeMargin = margin < Duration.zero ? Duration.zero : margin;
+    var target = selected.end - safeMargin;
+    if (target < selected.start) target = selected.start;
+    if (target <= pos) return false;
+    try {
+      await player.seek(target);
+      return !_disposed && _hasSource && current == _diagnosticOpens;
+    } on Object {
+      return false;
     }
   }
 

@@ -877,6 +877,7 @@ class _RoomPlayerState extends ConsumerState<RoomPlayer> {
       onTitle: widget.onTitle,
       pickersInBar: widget.pickersInBar,
       overPanel: widget.overlayBottom > 0,
+      controlsVisible: _controls && !_locked,
     );
     final padding = MediaQuery.paddingOf(context);
     final badgeTop = switch (arrangement) {

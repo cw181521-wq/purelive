@@ -130,6 +130,19 @@ class LiveRoomController extends ChangeNotifier {
     _filter = DanmakuMessageFilter(clock: _now)..shapeOf = chatTextShaper(emotes, _room.platform);
     _statusLines = DanmakuNoticeThrottle(clock: _now);
     _unregisterInterruption = interruptions?.register(resource: session, owner: this, suspend: _suspendForInterruption);
+    _subscriptions.add(
+      store.settings.watch(Settings.liveChaseMode).skip(1).listen((raw) {
+        if (!_disposed) session.setLiveChaseMode(LiveChaseMode.parse(raw));
+      }),
+    );
+    _syncDanmakuLatencySubscription();
+    _subscriptions.add(
+      store.settings.watch(Settings.liveDanmakuSync).skip(1).listen((enabled) {
+        if (_disposed) return;
+        _syncDanmakuLatencySubscription();
+        if (!enabled) _flushSyncedDanmaku();
+      }),
+    );
   }
 
   /// Stronger than background audio preference: the original route must still
@@ -1120,6 +1133,7 @@ class LiveRoomController extends ChangeNotifier {
 
   Future<void> _stopStream() async {
     _qualityScope.cancel();
+    _clearSyncedDanmaku();
     _chatConnection = ChatConnection.idle;
     unawaited(danmaku.close());
     _clearSuperChats();
@@ -1269,9 +1283,22 @@ class LiveRoomController extends ChangeNotifier {
         volumeGainDb: RoomGain.effective(store.settings, _room),
         startup: startup,
         onTiming: startup == null ? null : _logTiming,
+        chaseMode: _chaseMode,
       ),
     );
     return _current(epoch);
+  }
+
+  LiveChaseMode get _chaseMode => LiveChaseMode.parse(store.settings.get(Settings.liveChaseMode));
+
+  /// The platform-tuned live buffer profile for the current room.
+  LiveBufferProfile get liveBufferProfile => LiveBufferProfile.forSite(site.id);
+
+  /// Jumps immediately to the live buffer edge.
+  Future<bool> chaseLive() async {
+    final ok = await session.chaseLiveEdge();
+    if (ok && !_disposed) _flushSyncedDanmaku();
+    return ok;
   }
 
   /// The plan of [resolution]; a carousel video starts where the platform's
@@ -1855,8 +1882,7 @@ class LiveRoomController extends ChangeNotifier {
           case DanmakuVerdict.duplicate:
             return;
         }
-        chat.add(ChatLine.chat(message));
-        _flying.add(message);
+        _deliverChatWithSync(message);
       case LiveMessageType.online:
         _applyAudience(message.data);
       case LiveMessageType.roomInfo:
@@ -1985,6 +2011,80 @@ class LiveRoomController extends ChangeNotifier {
       }
     });
     _presenceTimers.add(timer);
+  }
+
+  static const int _danmakuSyncMaxQueue = 400;
+  static const int _danmakuSyncMaxDelayMs = 15000;
+  final ListQueue<({DateTime releaseAt, LiveMessage message})> _danmakuSyncQueue = ListQueue();
+  Timer? _danmakuSyncTimer;
+  bool _latencyObservedForSync = false;
+
+  void _onLatencySyncTick() {}
+
+  void _syncDanmakuLatencySubscription() {
+    final want = !_disposed && store.settings.get(Settings.liveDanmakuSync);
+    if (want == _latencyObservedForSync) return;
+    _latencyObservedForSync = want;
+    if (want) {
+      session.liveLatencyListenable.addListener(_onLatencySyncTick);
+    } else {
+      session.liveLatencyListenable.removeListener(_onLatencySyncTick);
+    }
+  }
+
+  void _deliverChatWithSync(LiveMessage message) {
+    if (!store.settings.get(Settings.liveDanmakuSync) || isArchive) {
+      _emitChatAndFly(message);
+      return;
+    }
+    final delayMs = ((session.liveLatencySeconds ?? 0) * 1000).round().clamp(0, _danmakuSyncMaxDelayMs);
+    if (delayMs < 200) {
+      _emitChatAndFly(message);
+      return;
+    }
+    while (_danmakuSyncQueue.length >= _danmakuSyncMaxQueue) {
+      _emitChatAndFly(_danmakuSyncQueue.removeFirst().message);
+    }
+    _danmakuSyncQueue.addLast((releaseAt: _now().add(Duration(milliseconds: delayMs)), message: message));
+    _scheduleDanmakuSync();
+  }
+
+  void _emitChatAndFly(LiveMessage message) {
+    chat.add(ChatLine.chat(message));
+    _flying.add(message);
+  }
+
+  void _scheduleDanmakuSync() {
+    if (_danmakuSyncTimer?.isActive == true || _danmakuSyncQueue.isEmpty || _disposed) return;
+    final delay = _danmakuSyncQueue.first.releaseAt.difference(_now());
+    _danmakuSyncTimer = Timer(delay.isNegative ? Duration.zero : delay, _drainSyncedDanmaku);
+  }
+
+  void _drainSyncedDanmaku() {
+    _danmakuSyncTimer = null;
+    if (_disposed) {
+      _danmakuSyncQueue.clear();
+      return;
+    }
+    final now = _now();
+    while (_danmakuSyncQueue.isNotEmpty && !_danmakuSyncQueue.first.releaseAt.isAfter(now)) {
+      _emitChatAndFly(_danmakuSyncQueue.removeFirst().message);
+    }
+    if (_danmakuSyncQueue.isNotEmpty) _scheduleDanmakuSync();
+  }
+
+  void _flushSyncedDanmaku() {
+    _danmakuSyncTimer?.cancel();
+    _danmakuSyncTimer = null;
+    while (_danmakuSyncQueue.isNotEmpty) {
+      _emitChatAndFly(_danmakuSyncQueue.removeFirst().message);
+    }
+  }
+
+  void _clearSyncedDanmaku() {
+    _danmakuSyncTimer?.cancel();
+    _danmakuSyncTimer = null;
+    _danmakuSyncQueue.clear();
   }
 
   void _system(String text) {
@@ -2148,6 +2248,11 @@ class LiveRoomController extends ChangeNotifier {
     _readSuperChats.clear();
     _superChats = const [];
     _sleepTimer?.cancel();
+    _clearSyncedDanmaku();
+    if (_latencyObservedForSync) {
+      _latencyObservedForSync = false;
+      session.liveLatencyListenable.removeListener(_onLatencySyncTick);
+    }
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
     }

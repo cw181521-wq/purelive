@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:live_core/live_core.dart';
 import 'package:live_media/src/relay/flv_splicer.dart';
@@ -246,6 +247,20 @@ final class _FlvRoute implements RelayInput {
   Future<void> serve(HttpRequest request) async {
     final response = request.response;
     var started = false;
+    final batch = BytesBuilder(copy: false);
+    var flushScheduled = false;
+    var responseClosed = false;
+
+    void flushBatch() {
+      flushScheduled = false;
+      if (responseClosed || batch.isEmpty) return;
+      try {
+        response.add(batch.takeBytes());
+      } on Object {
+        responseClosed = true;
+      }
+    }
+
     final splicer = FlvSplicer(
       line: _line,
       open: opener,
@@ -259,7 +274,13 @@ final class _FlvRoute implements RelayInput {
             ..headers.contentType = ContentType('video', 'x-flv')
             ..headers.set(HttpHeaders.cacheControlHeader, 'no-store');
         }
-        response.add(packet);
+        batch.add(packet);
+        if (batch.length >= 16384) {
+          flushBatch();
+        } else if (!flushScheduled) {
+          flushScheduled = true;
+          scheduleMicrotask(flushBatch);
+        }
       },
       onEvent: (event) {
         if (event is SpliceSwitched) {
@@ -286,6 +307,8 @@ final class _FlvRoute implements RelayInput {
       }
     } finally {
       _splicers.remove(splicer);
+      flushBatch();
+      responseClosed = true;
       try {
         await response.close();
       } on Object {

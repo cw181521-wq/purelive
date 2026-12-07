@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:live_core/live_core.dart';
 import 'package:live_media/live_media.dart';
 import 'package:live_player/src/engine.dart';
+import 'package:live_player/src/live_buffer_profile.dart';
+import 'package:live_player/src/live_latency_chaser.dart';
 import 'package:live_player/src/state.dart';
 import 'package:live_player/src/timing.dart';
 import 'package:meta/meta.dart';
@@ -29,6 +32,7 @@ final class PlaybackRequest {
     this.startup,
     this.onTiming,
     this.audio,
+    this.chaseMode = LiveChaseMode.smooth,
   });
 
   /// The platform id: the proxy route key and the relay's site.
@@ -63,6 +67,9 @@ final class PlaybackRequest {
   /// demand, A17.6): asked on every open, so a refreshed plan or another
   /// line gets its own audio. Null for sources that carry their sound.
   final ExternalAudioFor? audio;
+
+  /// How live playback tracks and chases the broadcast edge.
+  final LiveChaseMode chaseMode;
 }
 
 /// Selects a fresh URL for an existing relay without changing its bitstream
@@ -252,6 +259,53 @@ final class PlaybackSession {
   PlaybackTransport _transport = PlaybackTransport();
   PlayerEngine? _engine;
   Duration? _rewindPosition;
+  final ValueNotifier<double?> _liveLatency = ValueNotifier<double?>(null);
+
+  /// Live buffered lag in seconds (quantized to `0.1 s`), updated independently
+  /// from [states] so 1 Hz latency ticks do not wake unrelated state listeners.
+  ValueListenable<double?> get liveLatencyListenable => _liveLatency;
+
+  /// Latest quantized live buffered lag in seconds, or null when unavailable.
+  double? get liveLatencySeconds => _liveLatency.value;
+
+  late final LiveLatencyChaser _chaser = LiveLatencyChaser(
+    readBuffer: () async {
+      final engine = _engine;
+      if (_disposed || engine is! LiveLatencyControl) return null;
+      return await (engine! as LiveLatencyControl).readLiveBufferSeconds();
+    },
+    setRate: (rate) async {
+      final engine = _engine;
+      if (_disposed || engine is! PlaybackRate || (_plan?.onDemand ?? true)) return;
+      await (engine! as PlaybackRate).setRate(rate);
+    },
+    seekEdge: (margin) async {
+      final engine = _engine;
+      if (_disposed || engine is! LiveLatencyControl || (_plan?.onDemand ?? true)) return false;
+      return await (engine! as LiveLatencyControl).seekToLiveEdge(margin: margin);
+    },
+    canPoll: () =>
+        !_disposed &&
+        !interruptionHeld &&
+        _presentationVisible &&
+        _engine is LiveLatencyControl &&
+        !(_plan?.onDemand ?? true) &&
+        !_state.audioOnly &&
+        !_buffering &&
+        _state.recovery == 0 &&
+        _state.status == PlaybackStatus.playing &&
+        (_chaser.mode != LiveChaseMode.off || _liveLatency.hasListeners),
+    onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {
+      if (_disposed || (_plan?.onDemand ?? true)) return;
+      if (_liveLatency.value != latencySeconds) {
+        _liveLatency.value = latencySeconds;
+      }
+      if (_state.liveChasing == chasing && _state.livePlaybackRate == rate) {
+        return;
+      }
+      _emit(_state.copyWith(liveChasing: chasing, livePlaybackRate: rate));
+    },
+  );
   _EngineCreation? _engineCreating;
   _StoppingEngine? _stoppingEngine;
   Future<void>? _disposing;
@@ -449,6 +503,10 @@ final class PlaybackSession {
     _request = request;
     _volumeGainDb = request.volumeGainDb;
     _plan = request.plan;
+    _chaser.configure(
+      profile: LiveBufferProfile.forSite(request.site),
+      mode: request.plan.onDemand ? LiveChaseMode.off : request.chaseMode,
+    );
     _prefetched = null;
     _lines.reset();
     _decoders.resetAll();
@@ -518,6 +576,7 @@ final class PlaybackSession {
     if (_disposed) return;
     if (interruptionHeld) _interruptionResumeAllowed = false;
     _wantPlaying = false;
+    _chaser.stop(resetRate: true);
     _cancelWatchdogs();
     _retryTimer?.cancel();
     // A pause while the network is gone stops looking for it; resume
@@ -547,6 +606,9 @@ final class PlaybackSession {
     _lastMove = null;
     _emit(_state.copyWith(status: PlaybackStatus.buffering));
     await engine.play();
+    if (!(_plan?.onDemand ?? true) && engine is LiveLatencyControl) {
+      _chaser.start();
+    }
     _settle(_session);
   }
 
@@ -618,7 +680,36 @@ final class PlaybackSession {
       // The native cache may evict the target while a seek is pending.
       return false;
     }
-    return _current(epoch) && _fence.generation == open;
+    if (!_current(epoch) || _fence.generation != open) return false;
+    final behind = window.range.end - target;
+    if (behind > const Duration(seconds: 3)) {
+      _chaser.setUserRewound(true);
+    } else if (behind <= const Duration(seconds: 2)) {
+      _chaser.setUserRewound(false);
+    }
+    return true;
+  }
+
+  /// Updates the live chase mode for the active playback session.
+  void setLiveChaseMode(LiveChaseMode mode) {
+    if (_disposed) return;
+    _chaser.configure(
+      profile: LiveBufferProfile.forSite(_request?.site),
+      mode: (_plan?.onDemand ?? false) ? LiveChaseMode.off : mode,
+    );
+  }
+
+  /// Immediately catches up to the live edge by seeking within the current buffer.
+  Future<bool> chaseLiveEdge() async {
+    if (_disposed ||
+        interruptionHeld ||
+        _engine is! LiveLatencyControl ||
+        (_plan?.onDemand ?? true) ||
+        _state.audioOnly ||
+        _state.recovery != 0) {
+      return false;
+    }
+    return await _chaser.chaseNow();
   }
 
   /// Plays an on-demand source at [rate] (1 = normal) where the engine can
@@ -650,7 +741,11 @@ final class PlaybackSession {
     if (_disposed || visible == _presentationVisible) return;
     _presentationVisible = visible;
     _cancelFrameWatchdog();
-    if (visible && _playing && !_buffering && _state.status == PlaybackStatus.playing) _armFrameWatchdog(_session);
+    if (!visible) {
+      _chaser.onHidden();
+    } else if (_playing && !_buffering && _state.status == PlaybackStatus.playing) {
+      _armFrameWatchdog(_session);
+    }
   }
 
   /// Updates a room's gain without changing its volume or restarting playback.
@@ -708,7 +803,7 @@ final class PlaybackSession {
     final transport = _transport;
     _transport = PlaybackTransport();
     _source = null;
-    _emit(_state.copyWith(status: PlaybackStatus.stopped, clearVideoSize: true, recovery: 0));
+    _emit(_state.copyWith(status: PlaybackStatus.stopped, clearVideoSize: true, clearLiveChase: true, recovery: 0));
     final engine = _engine;
     final closing = Future<void>.sync(transport.close);
     final previous = _stoppingEngine;
@@ -764,7 +859,7 @@ final class PlaybackSession {
     final transport = _transport;
     _transport = PlaybackTransport();
     _source = null;
-    _emit(_state.copyWith(status: PlaybackStatus.stopped, clearVideoSize: true, recovery: 0));
+    _emit(_state.copyWith(status: PlaybackStatus.stopped, clearVideoSize: true, clearLiveChase: true, recovery: 0));
     _disposed = true;
     final creating = _engineCreating;
     final creationRelease = creating == null ? null : _retireCreation(creating);
@@ -778,6 +873,7 @@ final class PlaybackSession {
       // A failed retirement remains owned by its tracker.
     }
     await _states.close();
+    _liveLatency.dispose();
   }
 
   /// Waits for all native resources after disposal, including late creations.
@@ -796,6 +892,8 @@ final class PlaybackSession {
   /// check, and every timer of the older generation is cancelled.
   int _begin() {
     _session++;
+    _chaser.stop(resetRate: !(_plan?.onDemand ?? true));
+    _liveLatency.value = null;
     _cancelWatchdogs();
     _retryTimer?.cancel();
     _prefetchTimer?.cancel();
@@ -920,6 +1018,7 @@ final class PlaybackSession {
     _cancelWatchdogs();
     _source = source;
     _finiteVodStarted = false;
+    _chaser.stop();
     if (source case LineSource(:final line)) _lines.select(line);
     final generation = _fence.begin(source.url);
     _rewindPosition = null;
@@ -1001,8 +1100,12 @@ final class PlaybackSession {
                   audioOnly: _state.audioOnly,
                   audio: request.audio?.call(source),
                   volumeGainDb: _volumeGainDb,
+                  bufferProfile: plan.onDemand ? null : LiveBufferProfile.forSite(request.site),
                 ),
               );
+              if (!plan.onDemand && engine is LiveLatencyControl && _current(session)) {
+                _chaser.start();
+              }
               if (_current(session) && _fence.generation == generation && !_wantPlaying) await engine.pause();
               if (_current(session)) _timing?.mark(OpenTiming.loaded);
             },
@@ -1193,6 +1296,7 @@ final class PlaybackSession {
 
   void _onBuffering(bool buffering, int session) {
     if (buffering) {
+      _chaser.onBuffering();
       _cancelFrameWatchdog();
       _budgetTimer?.cancel();
       if (_wantPlaying) {

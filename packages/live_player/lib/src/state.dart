@@ -54,6 +54,8 @@ final class PlaybackState {
     this.appliedQualityData,
     this.recovery = 0,
     this.recoveryCause,
+    this.liveChasing = false,
+    this.livePlaybackRate = 1.0,
   });
 
   /// Where the session is.
@@ -127,6 +129,12 @@ final class PlaybackState {
   /// the app log; null while [recovery] is 0.
   final String? recoveryCause;
 
+  /// Whether automatic smooth catch-up playback is currently accelerated.
+  final bool liveChasing;
+
+  /// Current live playback rate (`1.0` when normal, `> 1.0` while catching up).
+  final double livePlaybackRate;
+
   /// Whether the session is bringing a failed stream back ([recovery]).
   bool get recovering => recovery > 0;
 
@@ -194,6 +202,9 @@ final class PlaybackState {
     Object? appliedQualityData,
     int? recovery,
     String? recoveryCause,
+    bool clearLiveChase = false,
+    bool? liveChasing,
+    double? livePlaybackRate,
   }) {
     final next = status ?? this.status;
     final keepError = next == PlaybackStatus.error;
@@ -219,6 +230,8 @@ final class PlaybackState {
       appliedQualityData: appliedQualityData ?? this.appliedQualityData,
       recovery: attempt,
       recoveryCause: attempt > 0 ? recoveryCause ?? this.recoveryCause : null,
+      liveChasing: clearLiveChase ? false : liveChasing ?? this.liveChasing,
+      livePlaybackRate: clearLiveChase ? 1.0 : livePlaybackRate ?? this.livePlaybackRate,
     );
   }
 

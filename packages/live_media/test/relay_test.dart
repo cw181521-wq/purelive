@@ -169,6 +169,14 @@ void main() {
     expect(FlvTag.isKeyframe(packets[2]), isTrue);
   });
 
+  test('micro-batched FLV relay preserves every packet across chunk boundaries', () async {
+    final input = relay.openFlv(LivePlayLine(cdn.base('/live.flv'), format: StreamFormat.flv), site: 'douyu');
+    final body = (await _get(input.uri)).body;
+    final packets = FlvFramer().add(body);
+    expect(packets, hasLength(3));
+    expect(FlvTag.timestamp(packets[2]), 40);
+  });
+
   test('a closed input stops serving its path', () async {
     final input = relay.openHls(LivePlayLine(cdn.base('/bigo/media.m3u8'), format: StreamFormat.hls), site: 'bigo');
     await input.close();

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:live_media/live_media.dart';
+import 'package:live_player/src/live_buffer_profile.dart';
 import 'package:live_player/src/rewind_budget.dart';
 import 'package:meta/meta.dart';
 
@@ -19,6 +20,7 @@ final class EngineMedia {
     this.start,
     this.audio,
     this.volumeGainDb,
+    this.bufferProfile,
   });
 
   /// The media of [input] with the session's decoder and audio mode, and
@@ -29,6 +31,7 @@ final class EngineMedia {
     bool audioOnly = false,
     ExternalAudio? audio,
     int? volumeGainDb,
+    LiveBufferProfile? bufferProfile,
   }) => EngineMedia(
     uri: input.uri,
     headers: input.headers,
@@ -39,6 +42,7 @@ final class EngineMedia {
     start: input.start,
     audio: audio,
     volumeGainDb: volumeGainDb,
+    bufferProfile: bufferProfile,
   );
 
   /// The URL to open (a loopback URL for relayed inputs).
@@ -68,6 +72,9 @@ final class EngineMedia {
 
   /// Per-room gain; null restores the engine's configured global default.
   final int? volumeGainDb;
+
+  /// Platform-tuned demuxer buffering profile for live opens.
+  final LiveBufferProfile? bufferProfile;
 
   @override
   String toString() => 'EngineMedia(${uri.scheme}://${uri.host}, ${decoder.name}${audioOnly ? ', audio only' : ''})';
@@ -285,4 +292,13 @@ abstract interface class LiveRewindStorage {
 
   /// Configured sampled allocation target.
   int get rewindStorageLimitBytes;
+}
+
+/// Optional live latency inspection and catch-up capability.
+abstract interface class LiveLatencyControl {
+  /// Seconds of media buffered ahead in the live demuxer (`demuxer-cache-duration`).
+  Future<double?> readLiveBufferSeconds();
+
+  /// Seeks toward the latest buffered edge, retaining [margin] headroom.
+  Future<bool> seekToLiveEdge({Duration margin = const Duration(seconds: 1)});
 }

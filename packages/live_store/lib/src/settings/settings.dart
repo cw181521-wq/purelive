@@ -615,6 +615,17 @@ abstract final class Settings {
   /// Enables disk-backed history on the next single-room live open.
   static const livePlayRewind = BoolSetting('livePlayRewind', section: 'player', defaultValue: false);
 
+  /// Live low-latency catch-up mode (`off`, `smooth` micro-speedup, or `aggressive` seek).
+  static const liveChaseMode = StringSetting(
+    'liveChaseMode',
+    section: 'player',
+    defaultValue: 'smooth',
+    allowed: {'off', 'smooth', 'aggressive'},
+  );
+
+  /// Delays live danmaku by the current buffered video latency to avoid spoilers.
+  static const liveDanmakuSync = BoolSetting('liveDanmakuSync', section: 'player', defaultValue: false);
+
   /// Disk allocation target in MiB, sampled independently of packet metadata.
   static const livePlayRewindMiB = IntSetting(
     'livePlayRewindMiB',
@@ -2317,6 +2328,8 @@ abstract final class Settings {
     livePlayPickersInVideo,
     livePlayRewind,
     livePlayRewindMiB,
+    liveChaseMode,
+    liveDanmakuSync,
     livePlayLongPressSwitchRoom,
     livePlayRightEdgeSwitchRoom,
     roomSwitcherLayout,

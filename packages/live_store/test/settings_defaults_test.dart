@@ -322,6 +322,8 @@ const Map<String, Object> newInV4 = {
   'livePlayRightEdgeSwitchRoom': false, // V02.96: explicit edge gesture
   'livePlayRewind': false, // Opt-in live back buffer
   'livePlayRewindMiB': 1024, // Sampled disk allocation target
+  'liveChaseMode': 'smooth', // Low-latency smooth live catch-up
+  'liveDanmakuSync': false, // Opt-in danmaku delay alignment with live video latency
   'roomRotationSeconds': 60, // V02.96: preference only, never active state
   'roomRotationOrder': 'ordered', // V02.96
   'roomSwitcherLayout': 'grid', // A07.13, D-022

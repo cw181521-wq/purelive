@@ -1352,6 +1352,9 @@ class _LivePlayPageState extends ConsumerState<LivePlayPage> with SingleTickerPr
                 unawaited(controller.setVolume(controller.volume - 0.05, save: true)),
           },
           const SingleActivator(LogicalKeyboardKey.keyR): () => unawaited(controller.load()),
+          const SingleActivator(LogicalKeyboardKey.keyL, includeRepeats: false): () {
+            if (!controller.isArchive) unawaited(controller.chaseLive());
+          },
           // F.1d: a keyboard's media keys (3.x `VideoKeyboard`).
           const SingleActivator(LogicalKeyboardKey.mediaPlay): () => unawaited(controller.session.resume()),
           const SingleActivator(LogicalKeyboardKey.mediaPause): () => unawaited(controller.session.pause()),

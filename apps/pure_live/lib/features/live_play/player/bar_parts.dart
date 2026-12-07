@@ -457,3 +457,111 @@ class _PortraitEntryHintState extends State<PortraitEntryHint> {
     );
   }
 }
+
+/// Shows the live buffer delay and jumps to the live edge on tap.
+class LiveChaseButton extends StatelessWidget {
+  /// Creates the catch-up indicator for [controller].
+  const new({required this.controller, this.visible = true, this.onInteract, super.key});
+
+  /// The room.
+  final LiveRoomController controller;
+
+  /// Whether the control bar is currently visible (avoids listening while hidden).
+  final bool visible;
+
+  /// Keeps the controls visible on interaction.
+  final VoidCallback? onInteract;
+
+  @override
+  Widget build(BuildContext context) {
+    if (!visible || controller.isArchive) return const SizedBox.shrink();
+    return ListenableSelector<RoomStage>(
+      listenable: controller,
+      selector: () => controller.stage,
+      builder: (context, stage, _) {
+        if (stage != RoomStage.playing) return const SizedBox.shrink();
+        final stopSecs = controller.liveBufferProfile.chaseStopSecs;
+        return StreamBuilder<PlaybackState>(
+          stream: controller.session.states,
+          initialData: controller.session.state,
+          builder: (context, snapshot) {
+            final state = snapshot.data ?? controller.session.state;
+            if (state.onDemand || state.status != PlaybackStatus.playing) {
+              return const SizedBox.shrink();
+            }
+            return ValueListenableBuilder<double?>(
+              valueListenable: controller.session.liveLatencyListenable,
+              builder: (context, latency, _) {
+                if (latency == null) return const SizedBox.shrink();
+                final chasing = state.liveChasing;
+                final behind = latency > stopSecs;
+                final warn = latency > 8.0;
+                final dotColor = warn
+                    ? OnVideoColors.error
+                    : (chasing || behind)
+                    ? OnVideoColors.active
+                    : OnVideoColors.foreground;
+                final label = chasing
+                    ? i18n(
+                        'live_chase_accelerating',
+                        args: {
+                          'rate': state.livePlaybackRate
+                              .toStringAsFixed(2)
+                              .replaceFirst(RegExp(r'0+$'), '')
+                              .replaceFirst(RegExp(r'\.$'), ''),
+                          'seconds': latency.toStringAsFixed(1),
+                        },
+                      )
+                    : behind
+                    ? i18n('live_chase_delay', args: {'seconds': latency.toStringAsFixed(1)})
+                    : i18n('live_chase_realtime');
+                return Tooltip(
+                  message: i18n('live_chase_tooltip'),
+                  child: InkWell(
+                    key: const ValueKey('live-play-chase'),
+                    borderRadius: AppRadii.chip,
+                    onTap: () {
+                      onInteract?.call();
+                      unawaited(controller.chaseLive());
+                    },
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: warn ? OnVideoColors.hint : OnVideoColors.chip,
+                          borderRadius: AppRadii.chip,
+                          border: Border.all(color: warn ? OnVideoColors.error : OnVideoColors.chipOutline),
+                        ),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                label,
+                                style: Theme.of(context).textTheme.labelMedium?.tabular.copyWith(
+                                  color: OnVideoColors.foreground,
+                                  shadows: OnVideoColors.shadows,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            );
+          },
+        );
+      },
+    );
+  }
+}
