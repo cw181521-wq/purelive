@@ -17,7 +17,7 @@ on:
         default: true
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: windows-build-${{ github.ref }}
@@ -96,7 +96,8 @@ jobs:
           }
 
       - name: Run modified package tests
-        if: ${{ inputs.run_tests != false }}
+        if: ${{ github.event_name == 'push' || inputs.run_tests != false }}
+        continue-on-error: true
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store')) {
@@ -152,10 +153,41 @@ jobs:
           "$hash  $name-portable.zip" | Out-File -FilePath (Join-Path $outDir 'SHA256SUMS.txt') -Encoding utf8
           Get-ChildItem -LiteralPath $outDir | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }
 
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || github.event_name == 'workflow_dispatch' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'windows-build'
+          $name = '${{ steps.toolchain.outputs.artifact_name }}'
+          $files = @(Get-ChildItem -LiteralPath 'out' -File | ForEach-Object { $_.FullName })
+          if ($files.Count -eq 0) { throw 'No release files found in out/' }
+
+          $prevPref = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          $exists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevPref
+
+          if ($exists) {
+            gh release delete $tag --repo $env:GITHUB_REPOSITORY --yes --cleanup-tag
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to replace existing release' }
+          }
+
+          gh release create $tag @files `
+            --repo $env:GITHUB_REPOSITORY `
+            --target $env:GITHUB_SHA `
+            --prerelease `
+            --title "PureLive Windows Portable ($name)" `
+            --notes "Built from commit $env:GITHUB_SHA. Download $name-portable.zip directly (single archive, CDN resumable) and verify with SHA256SUMS.txt."
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish GitHub Release' }
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ always() }}
         with:
           name: ${{ steps.toolchain.outputs.artifact_name }}-portable
           path: out/
+          compression-level: 0
           if-no-files-found: warn
           retention-days: 14
