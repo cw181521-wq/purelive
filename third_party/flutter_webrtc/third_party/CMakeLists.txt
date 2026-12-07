@@ -1,0 +1,181 @@
+include(ExternalProject)
+
+# Flutter adds plugins to example builds through .plugin_symlinks. Windows
+# CMake refuses to extract archives through that symlink path, so resolve the
+# real third_party directory before downloading or extracting libwebrtc.
+get_filename_component(LIBWEBRTC_THIRD_PARTY_DIR "${CMAKE_CURRENT_LIST_DIR}" REALPATH)
+
+# Load binary version + download URL template from libwebrtc_version.ini so
+# bumping the prebuilt release does not require editing CMake.
+set(LIBWEBRTC_VERSION_INI "${LIBWEBRTC_THIRD_PARTY_DIR}/libwebrtc_version.ini")
+if(NOT EXISTS "${LIBWEBRTC_VERSION_INI}")
+  message(FATAL_ERROR "libwebrtc: missing version manifest at ${LIBWEBRTC_VERSION_INI}")
+endif()
+
+set(LIBWEBRTC_BINARY_VERSION "")
+set(LIBWEBRTC_DOWNLOAD_URL_BASE "")
+file(STRINGS "${LIBWEBRTC_VERSION_INI}" _libwebrtc_ini_lines)
+foreach(_line IN LISTS _libwebrtc_ini_lines)
+  string(STRIP "${_line}" _line)
+  # Skip blanks, comments (# or ;) and section headers ([name]).
+  if(_line STREQUAL "" OR _line MATCHES "^[#;]" OR _line MATCHES "^\\[.*\\]$")
+    continue()
+  endif()
+  if(NOT _line MATCHES "^([^=]+)=(.*)$")
+    continue()
+  endif()
+  string(STRIP "${CMAKE_MATCH_1}" _key)
+  string(STRIP "${CMAKE_MATCH_2}" _value)
+  if(_key STREQUAL "binary_version")
+    set(LIBWEBRTC_BINARY_VERSION "${_value}")
+  elseif(_key STREQUAL "download_url")
+    set(LIBWEBRTC_DOWNLOAD_URL_BASE "${_value}")
+  elseif(_key MATCHES "^sha256_(win|linux)_(x64|arm64)$")
+    set("_libwebrtc_${_key}" "${_value}")
+  endif()
+endforeach()
+
+if(LIBWEBRTC_BINARY_VERSION STREQUAL "" OR LIBWEBRTC_DOWNLOAD_URL_BASE STREQUAL "")
+  message(FATAL_ERROR "libwebrtc: ${LIBWEBRTC_VERSION_INI} must define binary_version and download_url")
+endif()
+
+# Strip any trailing slashes so we control the separator when composing the URL.
+string(REGEX REPLACE "/+$" "" LIBWEBRTC_DOWNLOAD_URL_BASE "${LIBWEBRTC_DOWNLOAD_URL_BASE}")
+
+# Resolve OS field for the release asset name (win / linux)
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+  set(LIBWEBRTC_OS "win")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+  set(LIBWEBRTC_OS "linux")
+else()
+  message(FATAL_ERROR "libwebrtc: unsupported target OS '${CMAKE_SYSTEM_NAME}'")
+endif()
+
+# Resolve arch field for the release asset name (x64 / arm64)
+if(CMAKE_SYSTEM_NAME STREQUAL "Windows")
+  # Visual Studio generator exposes the selected arch via CMAKE_GENERATOR_PLATFORM
+  string(TOLOWER "${CMAKE_GENERATOR_PLATFORM}" _libwebrtc_plat)
+  if(_libwebrtc_plat STREQUAL "arm64")
+    set(LIBWEBRTC_ARCH "arm64")
+  elseif(_libwebrtc_plat STREQUAL "x64" OR _libwebrtc_plat STREQUAL "")
+    # Empty platform usually means Ninja/default x64 host build
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+      set(LIBWEBRTC_ARCH "x64")
+    else()
+      message(FATAL_ERROR "libwebrtc: 32-bit Windows is not supported")
+    endif()
+  else()
+    message(FATAL_ERROR "libwebrtc: unsupported Windows arch '${CMAKE_GENERATOR_PLATFORM}'")
+  endif()
+else()
+  # Flutter Linux / eLinux pass the target as e.g. linux-x64 or linux-arm64
+  if(DEFINED FLUTTER_TARGET_PLATFORM AND FLUTTER_TARGET_PLATFORM MATCHES "arm64")
+    set(LIBWEBRTC_ARCH "arm64")
+  elseif(DEFINED FLUTTER_TARGET_PLATFORM AND FLUTTER_TARGET_PLATFORM MATCHES "x64")
+    set(LIBWEBRTC_ARCH "x64")
+  elseif(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
+    set(LIBWEBRTC_ARCH "arm64")
+  else()
+    set(LIBWEBRTC_ARCH "x64")
+  endif()
+endif()
+
+# A version is one safe path component; old SDKs remain available for rollback.
+if(NOT LIBWEBRTC_BINARY_VERSION MATCHES "^[A-Za-z0-9_.-]+$" OR
+   LIBWEBRTC_BINARY_VERSION STREQUAL "." OR LIBWEBRTC_BINARY_VERSION STREQUAL "..")
+  message(FATAL_ERROR "libwebrtc: invalid binary version")
+endif()
+set(_sha_key "_libwebrtc_sha256_${LIBWEBRTC_OS}_${LIBWEBRTC_ARCH}")
+set(LIBWEBRTC_BINARY_SHA256 "${${_sha_key}}")
+string(LENGTH "${LIBWEBRTC_BINARY_SHA256}" _sha_length)
+if(NOT _sha_length EQUAL 64 OR LIBWEBRTC_BINARY_SHA256 MATCHES "[^0-9a-f]")
+  message(FATAL_ERROR "libwebrtc: missing or invalid SHA-256 for ${LIBWEBRTC_OS}/${LIBWEBRTC_ARCH}")
+endif()
+set(LIBWEBRTC_ASSET "libwebrtc-${LIBWEBRTC_OS}-${LIBWEBRTC_ARCH}-release")
+set(ZIPFILE "${LIBWEBRTC_THIRD_PARTY_DIR}/downloads/${LIBWEBRTC_BINARY_VERSION}/${LIBWEBRTC_ASSET}.zip")
+set(LIBWEBRTC_PREBUILT_DIR "${LIBWEBRTC_THIRD_PARTY_DIR}/prebuilt/${LIBWEBRTC_BINARY_VERSION}/${LIBWEBRTC_OS}-${LIBWEBRTC_ARCH}")
+set(LIBWEBRTC_ROOT_DIR "${LIBWEBRTC_PREBUILT_DIR}/libwebrtc")
+
+# Final URL = <base>/<binary_version>/<asset>.zip
+set(DOWNLOAD_URL "${LIBWEBRTC_DOWNLOAD_URL_BASE}/${LIBWEBRTC_BINARY_VERSION}/${LIBWEBRTC_ASSET}.zip")
+
+function(_libwebrtc_extract_and_normalize zip_path dest_dir)
+  # Extract into an isolated staging dir so we can normalize the top-level
+  # layout regardless of what folder name the archive uses (e.g.
+  # libwebrtc-linux-x64-release/ vs. libwebrtc/ vs. files at the root).
+  file(MAKE_DIRECTORY "${LIBWEBRTC_THIRD_PARTY_DIR}/prebuilt" "${dest_dir}")
+  get_filename_component(_cache_root "${LIBWEBRTC_THIRD_PARTY_DIR}/prebuilt" REALPATH)
+  get_filename_component(_destination "${dest_dir}" REALPATH)
+  file(RELATIVE_PATH _within_cache "${_cache_root}" "${_destination}")
+  if(IS_ABSOLUTE "${_within_cache}" OR _within_cache MATCHES "^\\.\\.(\\/|$)")
+    message(FATAL_ERROR "libwebrtc: extraction target escapes the native cache")
+  endif()
+  set(_staging "${_destination}/.libwebrtc_extract")
+  file(REMOVE_RECURSE "${_staging}")
+  file(MAKE_DIRECTORY "${_staging}")
+  file(ARCHIVE_EXTRACT INPUT "${zip_path}" DESTINATION "${_staging}")
+
+  if(EXISTS "${dest_dir}/libwebrtc")
+    file(REMOVE_RECURSE "${dest_dir}/libwebrtc")
+  endif()
+
+  file(GLOB _entries "${_staging}/*")
+  list(LENGTH _entries _entry_count)
+  set(_promoted FALSE)
+  if(_entry_count EQUAL 1)
+    list(GET _entries 0 _only)
+    if(IS_DIRECTORY "${_only}")
+      file(RENAME "${_only}" "${dest_dir}/libwebrtc")
+      set(_promoted TRUE)
+    endif()
+  endif()
+  if(NOT _promoted)
+    # Archive root holds the files directly — wrap them in libwebrtc/.
+    file(MAKE_DIRECTORY "${dest_dir}/libwebrtc")
+    foreach(_entry IN LISTS _entries)
+      get_filename_component(_name "${_entry}" NAME)
+      file(RENAME "${_entry}" "${dest_dir}/libwebrtc/${_name}")
+    endforeach()
+  endif()
+
+  file(REMOVE_RECURSE "${_staging}")
+endfunction()
+
+if(NOT EXISTS "${ZIPFILE}")
+  file(MAKE_DIRECTORY "${LIBWEBRTC_THIRD_PARTY_DIR}/downloads/${LIBWEBRTC_BINARY_VERSION}")
+  set(_partial "${ZIPFILE}.partial")
+  foreach(_attempt RANGE 1 3)
+    file(DOWNLOAD "${DOWNLOAD_URL}" "${_partial}"
+        TLS_VERIFY ON TIMEOUT 180 INACTIVITY_TIMEOUT 30
+        STATUS _download_status LOG _download_log)
+    list(GET _download_status 0 _download_code)
+    if(_download_code EQUAL 0)
+      break()
+    endif()
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E sleep 1)
+  endforeach()
+  if(NOT _download_code EQUAL 0)
+    message(FATAL_ERROR "libwebrtc download failed: ${_download_status}")
+  endif()
+  file(SHA256 "${_partial}" _archive_sha256)
+  if(NOT _archive_sha256 STREQUAL LIBWEBRTC_BINARY_SHA256)
+    message(FATAL_ERROR "libwebrtc: SHA-256 mismatch for downloaded SDK")
+  endif()
+  file(RENAME "${_partial}" "${ZIPFILE}")
+endif()
+
+file(SHA256 "${ZIPFILE}" _archive_sha256)
+if(NOT _archive_sha256 STREQUAL LIBWEBRTC_BINARY_SHA256)
+  message(FATAL_ERROR "libwebrtc: SHA-256 mismatch for cached SDK")
+endif()
+set(_identity "${LIBWEBRTC_BINARY_VERSION}/${LIBWEBRTC_OS}/${LIBWEBRTC_ARCH}/${LIBWEBRTC_BINARY_SHA256}")
+set(_stamp "${LIBWEBRTC_ROOT_DIR}/.purelive-bundle")
+set(_known "")
+if(EXISTS "${_stamp}")
+  file(READ "${_stamp}" _known)
+endif()
+if(NOT _known STREQUAL _identity OR NOT EXISTS "${LIBWEBRTC_ROOT_DIR}/include" OR
+   NOT EXISTS "${LIBWEBRTC_ROOT_DIR}/lib")
+  _libwebrtc_extract_and_normalize("${ZIPFILE}" "${LIBWEBRTC_PREBUILT_DIR}")
+  file(WRITE "${_stamp}" "${_identity}")
+endif()
