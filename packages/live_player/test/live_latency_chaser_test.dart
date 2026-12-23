@@ -101,7 +101,7 @@ void main() {
           return true;
         },
         canPoll: () => true,
-        onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {
+        onUpdate: ({required chasing, required rate, latencySeconds}) {
           lastLatency = latencySeconds;
           lastChasing = chasing;
         },
@@ -204,7 +204,7 @@ void main() {
           return true;
         },
         canPoll: () => true,
-        onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {},
+        onUpdate: ({required chasing, required rate, latencySeconds}) {},
       )
         ..configure(profile: LiveBufferProfile.forSite('huya'), mode: LiveChaseMode.smooth)
         ..start();
