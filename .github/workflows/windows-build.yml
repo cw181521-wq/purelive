@@ -146,7 +146,11 @@ jobs:
               $ErrorActionPreference = $prev
               $testOut | ForEach-Object { Write-Host $_ }
               if ($code -ne 0) {
-                $msg = ($testOut | Select-Object -Last 10) -join ' | '
+                $failHits = $testOut | Select-String -Pattern '❌|\[E\]|Expected:|Actual:|Error:|Exception:|StateError|FormatException|RangeError' -Context 0, 4 |
+                  ForEach-Object { ($_.Line + ' :: ' + ($_.Context.PostContext -join ' ')) } |
+                  Select-Object -First 8
+                $msg = if ($failHits) { ($failHits -join ' | ') } else { ($testOut | Select-Object -Last 20) -join ' | ' }
+                if ($msg.Length -gt 3500) { $msg = $msg.Substring(0, 3500) }
                 Write-Host "::error title=Test $pkg::$msg"
                 throw "Tests failed in $pkg"
               }
@@ -163,7 +167,11 @@ jobs:
             $ErrorActionPreference = $prev
             $appOut | ForEach-Object { Write-Host $_ }
             if ($code -ne 0) {
-              $msg = ($appOut | Select-Object -Last 12) -join ' | '
+              $failHits = $appOut | Select-String -Pattern '❌|\[E\]|Expected:|Actual:|Error:|Exception:|StateError|FormatException|RangeError' -Context 0, 4 |
+                ForEach-Object { ($_.Line + ' :: ' + ($_.Context.PostContext -join ' ')) } |
+                Select-Object -First 8
+              $msg = if ($failHits) { ($failHits -join ' | ') } else { ($appOut | Select-Object -Last 20) -join ' | ' }
+              if ($msg.Length -gt 3500) { $msg = $msg.Substring(0, 3500) }
               Write-Host "::error title=App tests::$msg"
               throw 'App tests failed'
             }
