@@ -272,17 +272,17 @@ final class PlaybackSession {
     readBuffer: () async {
       final engine = _engine;
       if (_disposed || engine is! LiveLatencyControl) return null;
-      return await (engine! as LiveLatencyControl).readLiveBufferSeconds();
+      return engine.readLiveBufferSeconds();
     },
     setRate: (rate) async {
       final engine = _engine;
       if (_disposed || engine is! PlaybackRate || (_plan?.onDemand ?? true)) return;
-      await (engine! as PlaybackRate).setRate(rate);
+      await engine.setRate(rate);
     },
     seekEdge: (margin) async {
       final engine = _engine;
       if (_disposed || engine is! LiveLatencyControl || (_plan?.onDemand ?? true)) return false;
-      return await (engine! as LiveLatencyControl).seekToLiveEdge(margin: margin);
+      return engine.seekToLiveEdge(margin: margin);
     },
     canPoll: () =>
         !_disposed &&
@@ -684,9 +684,9 @@ final class PlaybackSession {
     if (!_current(epoch) || _fence.generation != open) return false;
     final behind = window.range.end - target;
     if (behind > const Duration(seconds: 3)) {
-      _chaser.setUserRewound(true);
+      _chaser.setUserRewound(rewound: true);
     } else if (behind <= const Duration(seconds: 2)) {
-      _chaser.setUserRewound(false);
+      _chaser.setUserRewound(rewound: false);
     }
     return true;
   }

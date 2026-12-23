@@ -97,15 +97,32 @@ jobs:
             'tools/docs/owners.py --check',
             'tools/docs/docs.py --check'
           )) {
-            Invoke-Expression "python $script"
-            if ($LASTEXITCODE -ne 0) { throw "Static gate failed: $script" }
+            $out = Invoke-Expression "python $script" 2>&1
+            $code = $LASTEXITCODE
+            $out | ForEach-Object { Write-Host $_ }
+            if ($code -ne 0) {
+              $msg = ($out | Out-String).Trim()
+              if ($msg.Length -gt 600) { $msg = $msg.Substring(0, 600) }
+              Write-Host "::error title=Gate $script::$($msg -replace '\r?\n', ' | ')"
+              throw "Static gate failed: $script"
+            }
           }
           foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store', 'packages/live_ui', 'apps/pure_live')) {
             Write-Host "Analyzing $pkg..."
             Push-Location $pkg
             try {
-              dart analyze --fatal-infos
-              if ($LASTEXITCODE -ne 0) { throw "Analyze failed in $pkg" }
+              $prev = $ErrorActionPreference
+              $ErrorActionPreference = 'Continue'
+              $analyzeOut = dart analyze --fatal-infos 2>&1
+              $code = $LASTEXITCODE
+              $ErrorActionPreference = $prev
+              $analyzeOut | ForEach-Object { Write-Host $_ }
+              if ($code -ne 0) {
+                $msg = ($analyzeOut | Where-Object { $_ -match 'error|warning|info' } | Select-Object -First 8) -join ' | '
+                if (-not $msg) { $msg = ($analyzeOut | Select-Object -Last 6) -join ' | ' }
+                Write-Host "::error title=Analyze $pkg::$msg"
+                throw "Analyze failed in $pkg"
+              }
             } finally {
               Pop-Location
             }
@@ -120,20 +137,34 @@ jobs:
             Push-Location $pkg
             try {
               $usesFlutter = Select-String -LiteralPath 'pubspec.yaml' -Pattern '^\s+sdk:\s+flutter\s*$' -Quiet
-              if ($usesFlutter) {
-                flutter test
-              } else {
-                dart test
+              $prev = $ErrorActionPreference
+              $ErrorActionPreference = 'Continue'
+              $testOut = if ($usesFlutter) { flutter test 2>&1 } else { dart test 2>&1 }
+              $code = $LASTEXITCODE
+              $ErrorActionPreference = $prev
+              $testOut | ForEach-Object { Write-Host $_ }
+              if ($code -ne 0) {
+                $msg = ($testOut | Select-Object -Last 10) -join ' | '
+                Write-Host "::error title=Test $pkg::$msg"
+                throw "Tests failed in $pkg"
               }
-              if ($LASTEXITCODE -ne 0) { throw "Tests failed in $pkg" }
             } finally {
               Pop-Location
             }
           }
           Push-Location 'apps/pure_live'
           try {
-            flutter test test/features/honor_of_kings/hok_catalog_test.dart test/features/home/home_test.dart test/features/settings/settings_page_test.dart
-            if ($LASTEXITCODE -ne 0) { throw 'App tests failed' }
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $appOut = flutter test test/features/honor_of_kings/hok_catalog_test.dart test/features/home/home_test.dart test/features/settings/settings_page_test.dart 2>&1
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prev
+            $appOut | ForEach-Object { Write-Host $_ }
+            if ($code -ne 0) {
+              $msg = ($appOut | Select-Object -Last 12) -join ' | '
+              Write-Host "::error title=App tests::$msg"
+              throw 'App tests failed'
+            }
           } finally {
             Pop-Location
           }

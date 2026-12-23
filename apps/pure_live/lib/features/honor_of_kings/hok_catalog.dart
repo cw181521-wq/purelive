@@ -186,7 +186,7 @@ final class HonorOfKingsCatalog {
         if (key is String && value is Map) {
           final area = LiveArea.fromJson({
             for (final entry in value.entries)
-              if (entry.key is String) entry.key as String: entry.value,
+              if (entry.key case final String k) k: entry.value,
           });
           if (area.areaId.trim().isNotEmpty) {
             _resolvedAreas.putIfAbsent(key, () => area);
@@ -326,8 +326,8 @@ final class _HonorOfKingsSource implements RoomSource {
         final refreshedArea = await catalog.resolveArea(site, forceRefresh: true);
         if (cancel.isCancelled) return const RoomChunk([], hasMore: false);
         if (refreshedArea != null) {
-          _delegate = AreaRoomSource(areaRoomLoader(site, refreshedArea), browseContext: refreshedArea);
-          return await _delegate!.next(cancel);
+          final nextDelegate = _delegate = AreaRoomSource(areaRoomLoader(site, refreshedArea), browseContext: refreshedArea);
+          return nextDelegate.next(cancel);
         }
       }
       rethrow;

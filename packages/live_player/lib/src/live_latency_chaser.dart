@@ -76,7 +76,7 @@ final class LiveLatencyChaser {
   }
 
   /// Marks whether the viewer intentionally rewound into buffered history.
-  void setUserRewound(bool rewound) {
+  void setUserRewound({required bool rewound}) {
     if (_userRewound == rewound) return;
     _userRewound = rewound;
     if (rewound) unawaited(_resetRate());
@@ -148,7 +148,7 @@ final class LiveLatencyChaser {
     if (generation != _generation) return false;
     final ok = await seekEdge(_marginDuration(_profile.edgeMarginSecs));
     if (generation != _generation) return false;
-      if (ok) {
+    if (ok) {
       final fresh = await readBuffer();
       if (generation == _generation) {
         _latencySeconds = _quantize(fresh ?? _profile.edgeMarginSecs);
