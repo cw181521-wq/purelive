@@ -186,14 +186,15 @@ void main() {
     await session.chaseLiveEdge();
     expect(stateEmissions, 0);
 
-    session.setPresentationVisible(visible: false);
-    session.setLiveChaseMode(LiveChaseMode.off);
+    session
+      ..setPresentationVisible(visible: false)
+      ..setLiveChaseMode(LiveChaseMode.off);
   });
 
   test('LiveLatencyChaser drains initial GOP burst faster during warmup and tightens aggressive seeks', () async {
     var now = DateTime(2026, 1, 1, 12);
     await withClock(Clock(() => now), () async {
-      double? buffer = 2.2;
+      const buffer = 2.2;
       var rate = 1.0;
       Duration? lastMargin;
       final chaser = LiveLatencyChaser(

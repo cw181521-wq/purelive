@@ -139,7 +139,7 @@ final class HonorOfKingsCatalog {
   final NetworkProbe _probe;
   final Map<String, RoomFeed> _feeds = {};
   final Map<String, LiveArea?> _resolvedAreas = {};
-  final Map<String, Future<LiveArea?>> _resolving = {};
+  final Map<String, Completer<LiveArea?>> _resolving = {};
   late final StreamSubscription<Setting<Object>> _settings;
   Future<void>? _metaLoaded;
   Timer? _rankTimer;
@@ -223,14 +223,21 @@ final class HonorOfKingsCatalog {
     if (!forceRefresh && _resolvedAreas.containsKey(id)) {
       return _resolvedAreas[id];
     }
-    final active = _resolving[id];
-    if (!forceRefresh && active != null) return active;
-    final future = _resolveAreaUncached(site, forceRefresh: forceRefresh);
-    _resolving[id] = future;
+    if (!forceRefresh) {
+      final active = _resolving[id];
+      if (active != null) return await active.future;
+    }
+    final completer = Completer<LiveArea?>();
+    _resolving[id] = completer;
     try {
-      return await future;
+      final area = await _resolveAreaUncached(site, forceRefresh: forceRefresh);
+      if (!completer.isCompleted) completer.complete(area);
+      return area;
+    } on Object catch (error, stack) {
+      if (!completer.isCompleted) completer.completeError(error, stack);
+      rethrow;
     } finally {
-      if (identical(_resolving[id], future)) _resolving.remove(id);
+      if (identical(_resolving[id], completer)) _resolving.remove(id);
     }
   }
 
