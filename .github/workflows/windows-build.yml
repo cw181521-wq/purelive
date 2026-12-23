@@ -107,6 +107,7 @@ jobs:
               throw "Static gate failed: $script"
             }
           }
+          $analyzeFailed = $false
           foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store', 'packages/live_ui', 'apps/pure_live')) {
             Write-Host "Analyzing $pkg..."
             Push-Location $pkg
@@ -118,15 +119,16 @@ jobs:
               $ErrorActionPreference = $prev
               $analyzeOut | ForEach-Object { Write-Host $_ }
               if ($code -ne 0) {
-                $msg = ($analyzeOut | Where-Object { $_ -match 'error|warning|info' } | Select-Object -First 8) -join ' | '
-                if (-not $msg) { $msg = ($analyzeOut | Select-Object -Last 6) -join ' | ' }
+                $analyzeFailed = $true
+                $msg = ($analyzeOut | Where-Object { $_ -match 'error -|warning -|info -' } | Select-Object -First 20) -join ' | '
+                if (-not $msg) { $msg = ($analyzeOut | Select-Object -Last 10) -join ' | ' }
                 Write-Host "::error title=Analyze $pkg::$msg"
-                throw "Analyze failed in $pkg"
               }
             } finally {
               Pop-Location
             }
           }
+          if ($analyzeFailed) { throw 'dart analyze failed in one or more packages' }
 
       - name: Run modified package tests
         if: ${{ github.event_name == 'push' || inputs.run_tests != false }}

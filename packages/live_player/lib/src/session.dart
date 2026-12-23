@@ -225,6 +225,12 @@ final class _StoppingEngine {
 /// [bufferingProgressFrames] presented frames within a second (engines that
 /// report frames, video shown). It only ends a buffering, never starts one
 /// or a pause; the buffering deadline checks the same before it fails.
+final class _LiveLatencyNotifier extends ValueNotifier<double?> {
+  new(super.value);
+
+  bool get isObserved => hasListeners;
+}
+
 final class PlaybackSession {
   /// Creates a session. The opener is the caller's (it may share a relay
   /// with other players); [engine] creates the engine on first open.
@@ -259,7 +265,7 @@ final class PlaybackSession {
   PlaybackTransport _transport = PlaybackTransport();
   PlayerEngine? _engine;
   Duration? _rewindPosition;
-  final ValueNotifier<double?> _liveLatency = ValueNotifier<double?>(null);
+  final _LiveLatencyNotifier _liveLatency = _LiveLatencyNotifier(null);
 
   /// Live buffered lag in seconds (quantized to `0.1 s`), updated independently
   /// from [states] so 1 Hz latency ticks do not wake unrelated state listeners.
@@ -270,19 +276,21 @@ final class PlaybackSession {
 
   late final LiveLatencyChaser _chaser = LiveLatencyChaser(
     readBuffer: () async {
-      final engine = _engine;
-      if (_disposed || engine is! LiveLatencyControl) return null;
-      return engine.readLiveBufferSeconds();
+      if (_engine case final LiveLatencyControl control when !_disposed) {
+        return control.readLiveBufferSeconds();
+      }
+      return null;
     },
     setRate: (rate) async {
-      final engine = _engine;
-      if (_disposed || engine is! PlaybackRate || (_plan?.onDemand ?? true)) return;
-      await engine.setRate(rate);
+      if (_engine case final PlaybackRate control when !_disposed && !(_plan?.onDemand ?? true)) {
+        await control.setRate(rate);
+      }
     },
     seekEdge: (margin) async {
-      final engine = _engine;
-      if (_disposed || engine is! LiveLatencyControl || (_plan?.onDemand ?? true)) return false;
-      return engine.seekToLiveEdge(margin: margin);
+      if (_engine case final LiveLatencyControl control when !_disposed && !(_plan?.onDemand ?? true)) {
+        return control.seekToLiveEdge(margin: margin);
+      }
+      return false;
     },
     canPoll: () =>
         !_disposed &&
@@ -294,7 +302,7 @@ final class PlaybackSession {
         !_buffering &&
         _state.recovery == 0 &&
         _state.status == PlaybackStatus.playing &&
-        (_chaser.mode != LiveChaseMode.off || _liveLatency.hasListeners),
+        (_chaser.mode != LiveChaseMode.off || _liveLatency.isObserved),
     onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {
       if (_disposed || (_plan?.onDemand ?? true)) return;
       if (_liveLatency.value != latencySeconds) {

@@ -495,7 +495,7 @@ class LiveChaseButton extends StatelessWidget {
                 if (latency == null) return const SizedBox.shrink();
                 final chasing = state.liveChasing;
                 final behind = latency > stopSecs;
-                final warn = latency > 8.0;
+                final warn = latency > 8;
                 final dotColor = warn
                     ? OnVideoColors.error
                     : (chasing || behind)

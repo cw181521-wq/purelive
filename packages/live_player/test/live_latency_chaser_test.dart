@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:live_core/live_core.dart';
 import 'package:live_media/live_media.dart';
 import 'package:live_player/live_player.dart';
+import 'package:live_player/src/live_latency_chaser.dart';
 
 import 'support/fake_engine.dart';
 
@@ -10,8 +11,8 @@ final class _LatencyEngine implements PlayerEngine, PlaybackRate, LiveLatencyCon
   final inner = FakeEngine();
   final List<double> rates = [];
   final List<Duration> edgeSeekMargins = [];
-  double? bufferSeconds = 1.0;
-  double rate = 1.0;
+  double? bufferSeconds = 1;
+  double rate = 1;
 
   @override
   bool get reportsFrames => inner.reportsFrames;
@@ -130,7 +131,7 @@ void main() {
       expect(rate, 1.14);
       expect(lastChasing, isTrue);
 
-      buffer = 5.0;
+      buffer = 5;
       await chaser.sample();
       expect(rate, 1.25);
       expect(lastChasing, isTrue);
@@ -141,7 +142,7 @@ void main() {
       expect(rate, 1.0);
       expect(lastChasing, isFalse);
 
-      buffer = 4.0;
+      buffer = 4;
       await chaser.sample();
       expect(rate, 1.0, reason: 'cooling down after buffering');
 
@@ -173,7 +174,7 @@ void main() {
     expect(session.state.liveChasing, isFalse);
 
     // Seeking far back into live rewind pauses auto-chasing; returning near live edge clears it.
-    engine.emit(const EnginePosition(Duration(seconds: 25)));
+    engine.inner.emit(const EnginePosition(Duration(seconds: 25)));
     expect(await session.seekLiveCache(const Duration(seconds: 10)), isTrue);
     expect(await session.seekLiveCache(const Duration(seconds: 29)), isTrue);
 

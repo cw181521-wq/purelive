@@ -55,7 +55,7 @@ final class PlaybackState {
     this.recovery = 0,
     this.recoveryCause,
     this.liveChasing = false,
-    this.livePlaybackRate = 1.0,
+    this.livePlaybackRate = 1,
   });
 
   /// Where the session is.
@@ -231,7 +231,7 @@ final class PlaybackState {
       recovery: attempt,
       recoveryCause: attempt > 0 ? recoveryCause ?? this.recoveryCause : null,
       liveChasing: clearLiveChase ? false : liveChasing ?? this.liveChasing,
-      livePlaybackRate: clearLiveChase ? 1.0 : livePlaybackRate ?? this.livePlaybackRate,
+      livePlaybackRate: clearLiveChase ? 1 : livePlaybackRate ?? this.livePlaybackRate,
     );
   }
 

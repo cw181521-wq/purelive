@@ -56,13 +56,13 @@ final class LiveBufferProfile {
   final double edgeMarginSecs;
 
   /// Profile tuned for [site] (platform id, e.g. `'douyu'`).
-  static LiveBufferProfile forSite(String? site) => switch (site?.toLowerCase().trim()) {
+  factory LiveBufferProfile.forSite(String? site) => switch (site?.toLowerCase().trim()) {
     'douyu' => const LiveBufferProfile(
       cacheSecs: 7,
       readaheadSecs: 1.2,
       chaseStartSecs: 2.6,
       chaseStopSecs: 1.3,
-      hardSeekSecs: 10.0,
+      hardSeekSecs: 10,
       edgeMarginSecs: 1.3,
     ),
     'twitch' || 'soop' || 'kick' || 'chzzk' || 'youtube' || 'tiktok' => const LiveBufferProfile(
@@ -70,7 +70,7 @@ final class LiveBufferProfile {
       readaheadSecs: 2.5,
       chaseStartSecs: 5.5,
       chaseStopSecs: 2.8,
-      hardSeekSecs: 16.0,
+      hardSeekSecs: 16,
       edgeMarginSecs: 2.5,
     ),
     _ => const LiveBufferProfile(
@@ -78,7 +78,7 @@ final class LiveBufferProfile {
       readaheadSecs: 0.8,
       chaseStartSecs: 1.8,
       chaseStopSecs: 0.9,
-      hardSeekSecs: 7.0,
+      hardSeekSecs: 7,
       edgeMarginSecs: 0.9,
     ),
   };

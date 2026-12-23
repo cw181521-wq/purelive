@@ -55,7 +55,7 @@ final class LiveLatencyChaser {
   DateTime? _warmupUntil;
   double? _latencySeconds;
   bool _chasing = false;
-  double _rate = 1.0;
+  double _rate = 1;
 
   /// Current profile.
   LiveBufferProfile get profile => _profile;
@@ -91,7 +91,7 @@ final class LiveLatencyChaser {
     _warmupUntil = clock.now().add(warmupWindow);
     _latencySeconds = null;
     _chasing = false;
-    _rate = 1.0;
+    _rate = 1;
     _timer = Timer.periodic(pollInterval, (_) => unawaited(sample()));
   }
 
@@ -109,17 +109,17 @@ final class LiveLatencyChaser {
     _warmupUntil = null;
     _chasing = false;
     if (resetRate && _rate != 1.0) {
-      _rate = 1.0;
+      _rate = 1;
       unawaited(_safeRestoreRate());
     } else {
-      _rate = 1.0;
+      _rate = 1;
     }
     _emit();
   }
 
   Future<void> _safeRestoreRate() async {
     try {
-      await setRate(1.0);
+      await setRate(1);
     } on Object {
       // Ignore transient engine failures while tearing down playback.
     }
@@ -142,7 +142,7 @@ final class LiveLatencyChaser {
     _userRewound = false;
     _cooldownUntil = null;
     if (_rate != 1.0) {
-      await _setRateSafe(1.0, generation);
+      await _setRateSafe(1, generation);
     }
     _chasing = false;
     if (generation != _generation) return false;
@@ -170,14 +170,14 @@ final class LiveLatencyChaser {
 
       final cooledDown = _cooldownUntil == null || !clock.now().isBefore(_cooldownUntil!);
       if (_mode == LiveChaseMode.off || _userRewound || !cooledDown) {
-        if (_rate != 1.0 || _chasing) await _setRateSafe(1.0, generation);
+        if (_rate != 1.0 || _chasing) await _setRateSafe(1, generation);
         _chasing = false;
         _emit();
         return;
       }
 
       if (_mode == LiveChaseMode.aggressive) {
-        if (_rate != 1.0) await _setRateSafe(1.0, generation);
+        if (_rate != 1.0) await _setRateSafe(1, generation);
         _chasing = false;
         if (buf > _profile.chaseStartSecs) {
           final tightMargin = (_profile.edgeMarginSecs * 0.75).clamp(0.6, _profile.edgeMarginSecs);
@@ -193,7 +193,7 @@ final class LiveLatencyChaser {
       // Smooth mode: direct seek only for severe lag, otherwise mild acceleration
       // with hysteresis between chaseStartSecs and chaseStopSecs.
       if (buf > _profile.hardSeekSecs) {
-        await _setRateSafe(1.0, generation);
+        await _setRateSafe(1, generation);
         _chasing = false;
         final ok = await seekEdge(_marginDuration(_profile.edgeMarginSecs));
         if (generation == _generation && ok) {
@@ -228,7 +228,7 @@ final class LiveLatencyChaser {
       }
 
       if (_rate != 1.0 || _chasing) {
-        await _setRateSafe(1.0, generation);
+        await _setRateSafe(1, generation);
       }
       if (generation == _generation) {
         _chasing = false;
@@ -242,7 +242,7 @@ final class LiveLatencyChaser {
   Future<void> _resetRate() async {
     final generation = _generation;
     _chasing = false;
-    await _setRateSafe(1.0, generation);
+    await _setRateSafe(1, generation);
     if (generation == _generation) _emit();
   }
 
