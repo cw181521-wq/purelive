@@ -164,7 +164,7 @@ abstract final class Settings {
   static const savedMenuIds = StringListSetting(
     'savedMenuIds',
     section: 'app',
-    defaultValue: ['favorites', 'popular', 'areas', 'record'],
+    defaultValue: ['favorites', 'honor_of_kings', 'popular', 'areas', 'record'],
   );
 
   /// Multi-view entry.

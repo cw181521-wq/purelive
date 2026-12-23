@@ -10,6 +10,9 @@ abstract final class RoutePath {
   /// Follows.
   static const kFavorite = '/favorite';
 
+  /// Honor of Kings aggregation.
+  static const kHonorOfKings = '/honor_of_kings';
+
   /// Followed areas.
   static const kFavoriteAreas = '/favoriteAreas';
 

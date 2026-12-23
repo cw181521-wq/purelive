@@ -10,6 +10,7 @@ import 'package:pure_live/routes/route_path.dart';
 /// Title keys of the pages (3.x's page titles).
 const Map<String, String> routeTitleKeys = {
   RoutePath.kFavorite: 'favorites_title',
+  RoutePath.kHonorOfKings: 'honor_of_kings_title',
   RoutePath.kPopular: 'popular_title',
   RoutePath.kAreas: 'areas_title',
   RoutePath.kAreaRooms: 'areas_title',

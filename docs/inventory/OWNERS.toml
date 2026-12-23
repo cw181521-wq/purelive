@@ -113,6 +113,8 @@ path = [
   { glob = "apps/pure_live/lib/features/areas/areas_common.dart", sub = "I03" },
   { glob = "apps/pure_live/lib/features/areas/", sub = "A09" },
   { glob = "apps/pure_live/lib/features/area_rooms/", sub = "A09" },
+  { glob = "apps/pure_live/lib/features/honor_of_kings/hok_catalog.dart", sub = "I02" },
+  { glob = "apps/pure_live/lib/features/honor_of_kings/", sub = "A09" },
   { glob = "apps/pure_live/lib/features/hot_areas/", sub = "A09" },
   { glob = "apps/pure_live/lib/features/backup/", sub = "A12" },
   { glob = "apps/pure_live/lib/features/favorite/favorite_controller.dart", sub = "I04" },

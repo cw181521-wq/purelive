@@ -14,7 +14,15 @@ enum HomeMenu {
   areas('areas', 'areas_title', AppIcons.homeAreas, AppIcons.homeAreasSelected),
 
   /// Recording centre.
-  record('record', 'record_center', AppIcons.homeRecord, AppIcons.homeRecordSelected);
+  record('record', 'record_center', AppIcons.homeRecord, AppIcons.homeRecordSelected),
+
+  /// Dedicated Honor of Kings cross-platform hub.
+  honorOfKings(
+    'honor_of_kings',
+    'honor_of_kings_title',
+    AppIcons.homeHonorOfKings,
+    AppIcons.homeHonorOfKingsSelected,
+  );
 
   new(this.id, this.titleKey, this.icon, this.selectedIcon);
 

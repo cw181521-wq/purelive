@@ -20,6 +20,7 @@ import 'package:pure_live/features/favorite/favorite_page.dart';
 import 'package:pure_live/features/home/home_menu.dart';
 import 'package:pure_live/features/home/home_page.dart';
 import 'package:pure_live/features/home/menu_button.dart';
+import 'package:pure_live/features/honor_of_kings/honor_of_kings_page.dart';
 import 'package:pure_live/features/live_play/live_play_page.dart';
 import 'package:pure_live/features/popular/popular_page.dart';
 import 'package:pure_live/features/recorder/recorder_page.dart';
@@ -177,6 +178,7 @@ void main() {
             HomeMenu.popular => PopularPage,
             HomeMenu.areas => AreasPage,
             HomeMenu.record => RecorderPage,
+            HomeMenu.honorOfKings => HonorOfKingsPage,
           });
           final element = tester.element(page);
           void scroll(double delta) => ScrollUpdateNotification(
@@ -433,7 +435,7 @@ void main() {
     final services = await _pump(tester, width: 400);
     // A01.6: liquid glass by default.
     expect(find.byType(LiquidGlassBar), findsOneWidget);
-    expect(find.byWidgetPredicate((widget) => '${widget.key}'.contains('home-nav-')), findsNWidgets(4));
+    expect(find.byWidgetPredicate((widget) => '${widget.key}'.contains('home-nav-')), findsNWidgets(5));
     expect(find.widgetWithText(AppBar, '已开播'), findsOneWidget);
 
     await tester.tap(_navItem('热门'));

@@ -183,7 +183,7 @@ abstract final class LegacyRules {
   /// Bottom-menu ids: known ones, de-duplicated; never empty (3.x
   /// `normalizeMenuIds`).
   static List<String> menuIds(Iterable<String> stored) {
-    const known = {'favorites', 'popular', 'areas', 'record'};
+    const known = {'favorites', 'honor_of_kings', 'popular', 'areas', 'record'};
     final list = <String>[];
     for (final raw in stored) {
       final id = raw.trim().toLowerCase();

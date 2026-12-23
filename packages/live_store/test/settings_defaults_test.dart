@@ -252,6 +252,11 @@ const Map<String, Object> v3Defaults = {
 const Map<String, (Object, String)> changedDefaults = {
   // UPGRADES X-1 (E group M4.34): Kick is supported again, after chzzk.
   'hotAreasList': (_withKick, 'UPGRADES X-1'),
+  // Dedicated Honor of Kings platform-switchable destination on the home rail/bar.
+  'savedMenuIds': (
+    ['favorites', 'honor_of_kings', 'popular', 'areas', 'record'],
+    'Dedicated Honor of Kings home destination',
+  ),
   // A11.2 C-3: the brand blue; 3.x's default blue moves to it once.
   'themeColorSwitch': ('FF2E6FE0', 'A11.2 C-3'),
   // J02.1: 0 = by the screen width (12, or 20 above 960 px), as 3.x worked

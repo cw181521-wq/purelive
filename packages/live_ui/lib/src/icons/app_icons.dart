@@ -48,6 +48,12 @@ abstract final class AppIcons {
   /// The home destination "录制中心", selected.
   static const IconData homeRecordSelected = Remix.download_2_fill;
 
+  /// The home destination "王者荣耀".
+  static const IconData homeHonorOfKings = Remix.gamepad_line;
+
+  /// The home destination "王者荣耀", selected.
+  static const IconData homeHonorOfKingsSelected = Remix.gamepad_fill;
+
   /// The app menu (3.x `MenuButton`).
   static const IconData appMenu = Icons.menu_rounded;
 

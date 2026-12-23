@@ -90,14 +90,29 @@ jobs:
       - name: Run static gates
         run: |
           $ErrorActionPreference = 'Stop'
-          foreach ($script in @('tools/gate/check_deps.py', 'tools/gate/check_fixtures.py', 'tools/gate/check_ui_structure.py')) {
-            python $script
+          foreach ($script in @(
+            'tools/gate/check_deps.py',
+            'tools/gate/check_fixtures.py',
+            'tools/gate/check_ui_structure.py',
+            'tools/docs/owners.py --check',
+            'tools/docs/docs.py --check'
+          )) {
+            Invoke-Expression "python $script"
             if ($LASTEXITCODE -ne 0) { throw "Static gate failed: $script" }
+          }
+          foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store', 'packages/live_ui', 'apps/pure_live')) {
+            Write-Host "Analyzing $pkg..."
+            Push-Location $pkg
+            try {
+              dart analyze --fatal-infos
+              if ($LASTEXITCODE -ne 0) { throw "Analyze failed in $pkg" }
+            } finally {
+              Pop-Location
+            }
           }
 
       - name: Run modified package tests
         if: ${{ github.event_name == 'push' || inputs.run_tests != false }}
-        continue-on-error: true
         run: |
           $ErrorActionPreference = 'Stop'
           foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store')) {
@@ -114,6 +129,13 @@ jobs:
             } finally {
               Pop-Location
             }
+          }
+          Push-Location 'apps/pure_live'
+          try {
+            flutter test test/features/honor_of_kings/hok_catalog_test.dart test/features/home/home_test.dart test/features/settings/settings_page_test.dart
+            if ($LASTEXITCODE -ne 0) { throw 'App tests failed' }
+          } finally {
+            Pop-Location
           }
 
       - name: Build Windows Release

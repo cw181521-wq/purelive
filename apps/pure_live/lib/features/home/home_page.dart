@@ -12,6 +12,8 @@ import 'package:pure_live/features/areas/areas_page.dart';
 import 'package:pure_live/features/favorite/favorite_page.dart';
 import 'package:pure_live/features/home/home_menu.dart';
 import 'package:pure_live/features/home/home_views.dart';
+import 'package:pure_live/features/home/menu_button.dart';
+import 'package:pure_live/features/honor_of_kings/honor_of_kings_page.dart';
 import 'package:pure_live/features/popular/popular_page.dart';
 import 'package:pure_live/features/recorder/recorder_page.dart';
 import 'package:pure_live/features/version/update_feed.dart';
@@ -270,4 +272,46 @@ Widget buildHomeTab(BuildContext context, HomeMenu menu) => switch (menu) {
   HomeMenu.popular => const PopularPage(route: RouteArgs(RoutePath.kPopular, inHome: true)),
   HomeMenu.areas => const AreasPage(route: RouteArgs(RoutePath.kAreas, inHome: true)),
   HomeMenu.record => const RecorderPage(route: RouteArgs(RoutePath.kRecordPage, inHome: true)),
+  HomeMenu.honorOfKings => const _HomeHonorOfKingsTab(),
 };
+
+final ValueNotifier<int> _hokResumeRefresh = ValueNotifier(0);
+
+class _HomeHonorOfKingsTab extends StatefulWidget {
+  const new();
+
+  @override
+  State<_HomeHonorOfKingsTab> createState() => _HomeHonorOfKingsTabState();
+}
+
+class _HomeHonorOfKingsTabState extends State<_HomeHonorOfKingsTab> {
+  @override
+  void initState() {
+    super.initState();
+    HomeSignals.resumedAfterBackground.addListener(_onResumed);
+  }
+
+  @override
+  void dispose() {
+    HomeSignals.resumedAfterBackground.removeListener(_onResumed);
+    super.dispose();
+  }
+
+  void _onResumed() {
+    if (HomeSignals.resumedAfterBackground.value?.$1 == HomeMenu.honorOfKings) {
+      _hokResumeRefresh.value++;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final phoneTab = showsHomeBarButtons(context, inHome: true);
+    return HonorOfKingsPage(
+      route: const RouteArgs(RoutePath.kHonorOfKings, inHome: true),
+      hideAppBar: hidesHomeBar(context, inHome: true),
+      homeLeading: phoneTab ? const MenuButton() : null,
+      homeActions: phoneTab ? const [CommonAppBarActions()] : null,
+      resumeRefreshListenable: _hokResumeRefresh,
+    );
+  }
+}

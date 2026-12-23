@@ -12,6 +12,7 @@ import 'package:pure_live/features/douyu_vod/vod_page.dart';
 import 'package:pure_live/features/favorite/favorite_page.dart';
 import 'package:pure_live/features/history/history_page.dart';
 import 'package:pure_live/features/home/home_page.dart';
+import 'package:pure_live/features/honor_of_kings/honor_of_kings_page.dart';
 import 'package:pure_live/features/hot_areas/hot_areas_page.dart';
 import 'package:pure_live/features/huya_replay/huya_archive_page.dart';
 import 'package:pure_live/features/live_play/live_play_page.dart';
@@ -49,6 +50,7 @@ final Map<String, PageBuilder> pageRoutes = {
   RoutePath.kMine: (route) => AuthPage(route: route),
   RoutePath.kUserManage: (route) => AuthPage(route: route),
   RoutePath.kFavorite: (route) => FavoritePage(route: route),
+  RoutePath.kHonorOfKings: (route) => HonorOfKingsPage(route: route),
   RoutePath.kPopular: (route) => PopularPage(route: route),
   RoutePath.kAreas: (route) => AreasPage(route: route),
   RoutePath.kSettings: (route) => SettingsPage(route: route),
