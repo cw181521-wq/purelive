@@ -658,7 +658,6 @@ void main() {
         _fake(
           live.replace(queryParameters: {...live.queryParameters, 'keyword': '国服镜', 'count': '20'}).toString(),
           status: 403,
-          body: '',
         ),
         _fake(
           general.replace(queryParameters: {...general.queryParameters, 'keyword': '国服镜', 'count': '20'}).toString(),
@@ -671,13 +670,13 @@ void main() {
         if (request.url.path == '/aweme/v1/web/live/search/' && !request.url.queryParameters.containsKey('a_bogus')) {
           unsignedLiveCalls++;
           replay.requests.add(request);
-          return LiveResponse(status: 403, headers: const {}, bytes: const [], url: request.url);
+          return LiveResponse(status: 403, bytes: const [], url: request.url);
         }
         if (request.url.path == '/aweme/v1/web/live/search/' && request.url.queryParameters.containsKey('a_bogus')) {
           replay.requests.add(request);
-          return LiveResponse(status: 200, headers: const {}, bytes: signedSuccess.bytes, url: request.url);
+          return LiveResponse(status: 200, bytes: signedSuccess.bytes, url: request.url);
         }
-        return replay.send(request);
+        return await replay.send(request);
       });
       final site = DouyinSite(http, cookies: vault, now: () => _capturedAt, random: Random(1));
       final rooms = await site.searchRooms('国服镜', pageSize: 20);

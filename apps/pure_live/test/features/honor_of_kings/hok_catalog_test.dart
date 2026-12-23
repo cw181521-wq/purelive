@@ -32,8 +32,8 @@ final class _FakeSite extends LiveSite {
   ];
 
   @override
-  Future<LiveCategoryResult> getCategoryRooms(LiveArea category, {int page = 1, int pageSize = 30}) async =>
-      LiveCategoryResult(rooms: page == 1 ? rooms : const [], hasMore: false);
+  Future<List<LiveRoom>> getCategoryRooms(LiveArea category, {int page = 1, int pageSize = 30}) async =>
+      page == 1 ? rooms : const [];
 }
 
 void main() {
@@ -134,7 +134,7 @@ void main() {
           theme: const LiveTheme(primaryColor: Colors.indigo).light,
           home: const LiveUiScope(
             config: LiveUiConfig(),
-            child: HonorOfKingsPage(route: RouteArgs(route: '/honor_of_kings')),
+            child: HonorOfKingsPage(route: RouteArgs('/honor_of_kings')),
           ),
         ),
       ),

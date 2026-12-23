@@ -285,7 +285,7 @@ int roomKeywordScore(LiveRoom room, String keyword) {
     if (titleHits > 0) return 40 + (titleHits > 3 ? 3 : titleHits) * 10;
     if (tokens.any(nick.contains)) return 30;
   }
-  final area = room.area.toLowerCase();
+  final area = (room.area ?? '').toLowerCase();
   if (area.contains(word) || tokens.any(area.contains)) return 15;
   return 0;
 }

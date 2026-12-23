@@ -549,8 +549,8 @@ class _HonorOfKingsFilteredGrid extends ConsumerStatefulWidget {
   final List<LiveRoom> rooms;
   final RoomCardAppearance appearance;
   final LiveFontSizes fontSizes;
-  final int spacing;
-  final int mainSpacing;
+  final double spacing;
+  final double mainSpacing;
   final bool showJump;
   final String heroTag;
 
