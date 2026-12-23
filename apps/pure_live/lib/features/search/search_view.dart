@@ -718,11 +718,9 @@ class _SearchViewState extends ConsumerState<SearchView> {
         icon: AppIcons.noResults,
         title: i18n('search_no_title_results'),
         subtitle: i18n('search_no_title_results_desc', args: {'keyword': _model.keyword}),
-        buttonText: _model.hasMore ? i18n('load_more_results') : i18n('search_show_all_results'),
-        buttonIcon: _model.hasMore ? AppIcons.loadMore : AppIcons.showHidden,
-        onButtonPressed: _model.hasMore
-            ? () => unawaited(_model.loadMore())
-            : () => _model.setTitleOnly(value: false),
+        buttonText: i18n('search_show_all_results'),
+        buttonIcon: AppIcons.showHidden,
+        onButtonPressed: () => _model.setTitleOnly(value: false),
       );
     }
     if (_model.failed.isNotEmpty) {

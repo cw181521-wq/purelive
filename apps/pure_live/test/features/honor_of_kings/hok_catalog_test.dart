@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:live_core/live_core.dart';
+import 'package:live_store/live_store.dart';
 import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pure_live/app/services.dart';
@@ -98,7 +99,11 @@ void main() {
       ..physicalSize = const Size(1000, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final services = (await tester.runAsync(testServices))!;
+    final services = (await tester.runAsync(() async {
+      final value = await testServices();
+      await value.store.settings.set(Settings.hotAreasList, [SiteIds.douyin]);
+      return value;
+    }))!;
     addTearDown(() => tester.runAsync(services.close));
     final douyin = _FakeSite(
       SiteIds.douyin,
@@ -139,18 +144,27 @@ void main() {
         ),
       ),
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+      await tester.pump();
+    }
 
     expect(find.byType(RoomGridCard), findsNWidgets(2));
     await tester.enterText(find.byKey(const ValueKey('hok-search-field')), '露娜');
     await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+    await tester.pump();
+
     expect(find.byKey(const ValueKey('hok-search-summary')), findsOneWidget);
     final cards = tester.widgetList<RoomGridCard>(find.byType(RoomGridCard)).toList();
     expect(cards.map((card) => card.room.roomId), ['101']);
 
     await tester.tap(find.byKey(const ValueKey('hok-search-clear')));
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byType(RoomGridCard), findsNWidgets(2));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(seconds: 1));
   });
 }
