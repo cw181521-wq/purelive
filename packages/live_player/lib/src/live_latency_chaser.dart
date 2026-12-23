@@ -26,14 +26,14 @@ final class LiveLatencyChaser {
   /// Adjusts the native playback speed.
   final Future<void> Function(double rate) setRate;
 
-  /// Seeks directly toward the buffered edge with [margin] headroom.
+  /// Seeks directly toward the buffered edge with `margin` headroom.
   final Future<bool> Function(Duration margin) seekEdge;
 
   /// Returns true only while a live source is actively playing without recovery.
   final bool Function() canPoll;
 
-  /// Publishes `(latencySeconds, chasing, playbackRate)`.
-  final void Function({double? latencySeconds, required bool chasing, required double rate}) onUpdate;
+  /// Publishes `(chasing, rate, latencySeconds)`.
+  final void Function({required bool chasing, required double rate, double? latencySeconds}) onUpdate;
 
   /// Sampling period.
   final Duration pollInterval;
@@ -261,6 +261,6 @@ final class LiveLatencyChaser {
   Duration _marginDuration(double secs) => Duration(milliseconds: (secs * 1000).round());
 
   void _emit() {
-    onUpdate(latencySeconds: _latencySeconds, chasing: _chasing, rate: _rate);
+    onUpdate(chasing: _chasing, rate: _rate, latencySeconds: _latencySeconds);
   }
 }

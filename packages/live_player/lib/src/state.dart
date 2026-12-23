@@ -230,7 +230,7 @@ final class PlaybackState {
       appliedQualityData: appliedQualityData ?? this.appliedQualityData,
       recovery: attempt,
       recoveryCause: attempt > 0 ? recoveryCause ?? this.recoveryCause : null,
-      liveChasing: clearLiveChase ? false : liveChasing ?? this.liveChasing,
+      liveChasing: !clearLiveChase && (liveChasing ?? this.liveChasing),
       livePlaybackRate: clearLiveChase ? 1 : livePlaybackRate ?? this.livePlaybackRate,
     );
   }

@@ -37,26 +37,8 @@ final class LiveBufferProfile {
     required this.edgeMarginSecs,
   });
 
-  /// `mpv` `cache-secs` when disk rewind is off.
-  final int cacheSecs;
-
-  /// `mpv` `demuxer-readahead-secs`.
-  final double readaheadSecs;
-
-  /// Buffer depth (seconds) above which auto-chasing begins.
-  final double chaseStartSecs;
-
-  /// Buffer depth (seconds) at or below which auto-chasing restores `1.0x`.
-  final double chaseStopSecs;
-
-  /// Buffer depth (seconds) above which smooth chasing falls back to a direct seek.
-  final double hardSeekSecs;
-
-  /// Safety margin (seconds) left before the live edge when seeking.
-  final double edgeMarginSecs;
-
   /// Profile tuned for [site] (platform id, e.g. `'douyu'`).
-  factory LiveBufferProfile.forSite(String? site) => switch (site?.toLowerCase().trim()) {
+  factory forSite(String? site) => switch (site?.toLowerCase().trim()) {
     'douyu' => const LiveBufferProfile(
       cacheSecs: 7,
       readaheadSecs: 1.2,
@@ -82,6 +64,24 @@ final class LiveBufferProfile {
       edgeMarginSecs: 0.9,
     ),
   };
+
+  /// `mpv` `cache-secs` when disk rewind is off.
+  final int cacheSecs;
+
+  /// `mpv` `demuxer-readahead-secs`.
+  final double readaheadSecs;
+
+  /// Buffer depth (seconds) above which auto-chasing begins.
+  final double chaseStartSecs;
+
+  /// Buffer depth (seconds) at or below which auto-chasing restores `1.0x`.
+  final double chaseStopSecs;
+
+  /// Buffer depth (seconds) above which smooth chasing falls back to a direct seek.
+  final double hardSeekSecs;
+
+  /// Safety margin (seconds) left before the live edge when seeking.
+  final double edgeMarginSecs;
 
   @override
   bool operator ==(Object other) =>

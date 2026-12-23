@@ -111,7 +111,7 @@ LiveArea? findHonorOfKingsArea(Iterable<LiveCategory> categories) {
 /// Whether a room returned by search fallback belongs to Honor of Kings.
 bool _matchesHonorOfKingsSearchRoom(LiveRoom room) {
   if (room.liveStatus != null && room.effectiveLiveStatus == LiveStatus.offline) return false;
-  final area = room.areaName.trim().toLowerCase();
+  final area = (room.areaReference?.areaName ?? room.area ?? '').trim().toLowerCase();
   if (area.isNotEmpty) {
     return area.contains('王者荣耀') ||
         area.contains('王者') ||
@@ -126,7 +126,7 @@ bool _matchesHonorOfKingsSearchRoom(LiveRoom room) {
 /// caching resolved platform area descriptors in [MetaStore] across restarts.
 final class HonorOfKingsCatalog {
   /// Creates the catalog over [services].
-  new(this.services, {NetworkProbe probe = readNetworkKind}) : _probe = probe {
+  new(this.services, {this._probe = readNetworkKind}) {
     _settings = services.store.settings.changes.listen(_settingChanged);
   }
 
@@ -214,21 +214,24 @@ final class HonorOfKingsCatalog {
   void invalidateArea(String platform) {
     _resolvedAreas.remove(platform);
     _resolving.remove(platform);
-    unawaited(_saveMetaCache());
+    _saveMetaCache().ignore();
   }
 
   /// Resolves the platform's Honor of Kings [LiveArea], or null if search fallback is needed.
-  Future<LiveArea?> resolveArea(LiveSite site, {bool forceRefresh = false}) {
+  Future<LiveArea?> resolveArea(LiveSite site, {bool forceRefresh = false}) async {
     final id = site.id;
     if (!forceRefresh && _resolvedAreas.containsKey(id)) {
-      return Future.value(_resolvedAreas[id]);
+      return _resolvedAreas[id];
     }
     final active = _resolving[id];
     if (!forceRefresh && active != null) return active;
-    final future = _resolveAreaUncached(site, forceRefresh: forceRefresh).whenComplete(() {
+    final future = _resolveAreaUncached(site, forceRefresh: forceRefresh);
+    _resolving[id] = future;
+    try {
+      return await future;
+    } finally {
       if (identical(_resolving[id], future)) _resolving.remove(id);
-    });
-    return _resolving[id] = future;
+    }
   }
 
   Future<LiveArea?> _resolveAreaUncached(LiveSite site, {required bool forceRefresh}) async {
@@ -327,7 +330,7 @@ final class _HonorOfKingsSource implements RoomSource {
         if (cancel.isCancelled) return const RoomChunk([], hasMore: false);
         if (refreshedArea != null) {
           final nextDelegate = _delegate = AreaRoomSource(areaRoomLoader(site, refreshedArea), browseContext: refreshedArea);
-          return nextDelegate.next(cancel);
+          return await nextDelegate.next(cancel);
         }
       }
       rethrow;
@@ -349,7 +352,7 @@ final class _HonorOfKingsSearchSource implements RoomSource {
   @override
   Future<RoomChunk> next(CancelToken cancel) async {
     if (_searchUnavailableSites.contains(site.id)) return const RoomChunk([], hasMore: false);
-    final rooms = await site.searchRoomsWithCancellation(_keyword, page: _page, pageSize: 30, cancel: cancel);
+    final rooms = await site.searchRoomsWithCancellation(_keyword, page: _page, cancel: cancel);
     _page++;
     final filtered = [
       for (final room in rooms)

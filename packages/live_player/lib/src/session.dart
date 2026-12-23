@@ -183,6 +183,13 @@ final class _StoppingEngine {
   bool nativeStopStarted;
 }
 
+final class _LiveLatencyNotifier extends ValueNotifier<double?> {
+  new(super._value);
+
+  /// Whether any widget or listener is currently observing live latency.
+  bool get isObserved => hasListeners;
+}
+
 /// The playback session of one player (the session and recovery half of
 /// 3.x's `PlayerManager`): open a plan, follow the engine, recover, stop.
 ///
@@ -225,12 +232,6 @@ final class _StoppingEngine {
 /// [bufferingProgressFrames] presented frames within a second (engines that
 /// report frames, video shown). It only ends a buffering, never starts one
 /// or a pause; the buffering deadline checks the same before it fails.
-final class _LiveLatencyNotifier extends ValueNotifier<double?> {
-  new(super.value);
-
-  bool get isObserved => hasListeners;
-}
-
 final class PlaybackSession {
   /// Creates a session. The opener is the caller's (it may share a relay
   /// with other players); [engine] creates the engine on first open.
@@ -275,22 +276,22 @@ final class PlaybackSession {
   double? get liveLatencySeconds => _liveLatency.value;
 
   late final LiveLatencyChaser _chaser = LiveLatencyChaser(
-    readBuffer: () async {
+    readBuffer: () {
       if (_engine case final LiveLatencyControl control when !_disposed) {
         return control.readLiveBufferSeconds();
       }
-      return null;
+      return Future.value();
     },
     setRate: (rate) async {
       if (_engine case final PlaybackRate control when !_disposed && !(_plan?.onDemand ?? true)) {
         await control.setRate(rate);
       }
     },
-    seekEdge: (margin) async {
+    seekEdge: (margin) {
       if (_engine case final LiveLatencyControl control when !_disposed && !(_plan?.onDemand ?? true)) {
         return control.seekToLiveEdge(margin: margin);
       }
-      return false;
+      return Future.value(false);
     },
     canPoll: () =>
         !_disposed &&
@@ -303,7 +304,7 @@ final class PlaybackSession {
         _state.recovery == 0 &&
         _state.status == PlaybackStatus.playing &&
         (_chaser.mode != LiveChaseMode.off || _liveLatency.isObserved),
-    onUpdate: ({double? latencySeconds, required bool chasing, required double rate}) {
+    onUpdate: ({required chasing, required rate, latencySeconds}) {
       if (_disposed || (_plan?.onDemand ?? true)) return;
       if (_liveLatency.value != latencySeconds) {
         _liveLatency.value = latencySeconds;

@@ -437,10 +437,8 @@ final class MpvEngine
   }
 
   @override
-  Future<List<LiveRewindRange>> readLiveSeekRanges() async {
-    if (!config.liveRewindEnabled) return const [];
-    return _readCacheSeekRanges();
-  }
+  Future<List<LiveRewindRange>> readLiveSeekRanges() =>
+      config.liveRewindEnabled ? _readCacheSeekRanges() : Future.value(const []);
 
   @override
   Future<double?> readLiveBufferSeconds() async {

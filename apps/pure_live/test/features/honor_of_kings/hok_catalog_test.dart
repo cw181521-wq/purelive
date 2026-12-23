@@ -3,7 +3,7 @@ import 'package:live_core/live_core.dart';
 import 'package:pure_live/features/honor_of_kings/hok_catalog.dart';
 
 final class _FakeSite extends LiveSite {
-  _FakeSite(this.id);
+  new(this.id);
 
   @override
   final String id;
