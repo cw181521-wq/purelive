@@ -4,6 +4,7 @@ import 'package:live_core/live_core.dart';
 import 'package:live_store/live_store.dart';
 import 'package:live_ui/live_ui.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:pure_live/app/network.dart';
 import 'package:pure_live/app/services.dart';
 import 'package:pure_live/features/honor_of_kings/hok_catalog.dart';
 import 'package:pure_live/features/honor_of_kings/honor_of_kings_page.dart';
@@ -94,17 +95,11 @@ void main() {
   });
 
   testWidgets('HonorOfKingsPage in-page search filters rooms by title and streamer', (tester) async {
-    await loadStrings();
+    await tester.runAsync(loadStrings);
     tester.view
       ..physicalSize = const Size(1000, 800)
       ..devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    final services = (await tester.runAsync(() async {
-      final value = await testServices();
-      await value.store.settings.set(Settings.hotAreasList, [SiteIds.douyin]);
-      return value;
-    }))!;
-    addTearDown(() => tester.runAsync(services.close));
     final douyin = _FakeSite(
       SiteIds.douyin,
       rooms: [
@@ -128,12 +123,29 @@ void main() {
         ),
       ],
     );
+    final services = (await tester.runAsync(() async {
+      final base = await testServices();
+      await base.store.settings.set(Settings.hotAreasList, [SiteIds.douyin]);
+      return AppServices(
+        store: base.store,
+        cipher: base.cipher,
+        http: base.http,
+        proxy: base.proxy,
+        cookies: base.cookies,
+        sites: SiteRegistry({SiteIds.douyin: () => douyin}),
+        danmaku: base.danmaku,
+        launch: base.launch,
+        dataRoot: base.dataRoot,
+        followsReady: base.followsReady,
+        mediaOpener: base.mediaOpener,
+      );
+    }))!;
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           appServicesProvider.overrideWithValue(services),
-          sitesProvider.overrideWithValue(SiteRegistry({SiteIds.douyin: () => douyin})),
+          networkProbeProvider.overrideWithValue(() async => NetworkKind.other),
         ],
         child: MaterialApp(
           theme: const LiveTheme(primaryColor: Colors.indigo).light,
@@ -166,5 +178,6 @@ void main() {
     expect(find.byType(RoomGridCard), findsNWidgets(2));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
+    await tester.runAsync(services.close);
   });
 }
