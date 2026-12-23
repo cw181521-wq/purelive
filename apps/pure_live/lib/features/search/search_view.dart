@@ -115,6 +115,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
         platformEnabled: _realOnline.contains,
       ),
       timeout: widget.timeout,
+      pageSize: 40,
     )..addListener(_changed);
     _history = SearchHistory(_store.meta)..addListener(_changed);
     unawaited(_history.load());
@@ -708,6 +709,20 @@ class _SearchViewState extends ConsumerState<SearchView> {
         buttonText: i18n('search_show_offline'),
         buttonIcon: AppIcons.showHidden,
         onButtonPressed: () => _model.setIncludeOffline(value: true),
+      );
+    }
+    if (_model.hidesAllNonTitle) {
+      return AppStatusView(
+        key: const ValueKey('search-no-title-match'),
+        type: AppStatusType.empty,
+        icon: AppIcons.noResults,
+        title: i18n('search_no_title_results'),
+        subtitle: i18n('search_no_title_results_desc', args: {'keyword': _model.keyword}),
+        buttonText: _model.hasMore ? i18n('load_more_results') : i18n('search_show_all_results'),
+        buttonIcon: _model.hasMore ? AppIcons.loadMore : AppIcons.showHidden,
+        onButtonPressed: _model.hasMore
+            ? () => unawaited(_model.loadMore())
+            : () => _model.setTitleOnly(value: false),
       );
     }
     if (_model.failed.isNotEmpty) {

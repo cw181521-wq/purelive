@@ -234,3 +234,58 @@ String roomLabel(LiveRoom room) {
   }
   return i18n('untitled_room');
 }
+
+List<String> _keywordTokens(String keyword) {
+  final normalized = keyword.trim().toLowerCase();
+  if (normalized.isEmpty) return const [];
+  final seen = <String>{};
+  return [
+    for (final part in normalized.split(RegExp(r'\s+')))
+      if (part.isNotEmpty && seen.add(part)) part,
+  ];
+}
+
+/// Whether [room]'s title matches [keyword] (full phrase or every whitespace-
+/// separated token). When [includeNick] is true, streamer nickname and room id
+/// are checked as well.
+bool roomMatchesKeyword(LiveRoom room, String keyword, {bool includeNick = false}) {
+  final word = keyword.trim().toLowerCase();
+  if (word.isEmpty) return true;
+  final title = room.title.toLowerCase();
+  if (title.contains(word)) return true;
+  final tokens = _keywordTokens(word);
+  if (tokens.length > 1 && tokens.every(title.contains)) return true;
+  if (!includeNick) return false;
+  final nick = room.nick.toLowerCase();
+  final roomId = room.roomId.toLowerCase();
+  if (nick.contains(word) || roomId == word) return true;
+  return tokens.length > 1 && tokens.every((token) => title.contains(token) || nick.contains(token));
+}
+
+/// Scores how strongly [room] matches [keyword] (higher is a closer match).
+///
+/// Direct room-title matches outrank exact room ids, streamer nicknames,
+/// area matches, and loose platform fallbacks so popular unrelated rooms do not
+/// bury exact title hits.
+int roomKeywordScore(LiveRoom room, String keyword) {
+  final word = keyword.trim().toLowerCase();
+  if (word.isEmpty) return 0;
+  final title = room.title.toLowerCase();
+  if (title.contains(word)) {
+    return title == word || title.startsWith(word) ? 110 : 100;
+  }
+  final roomId = room.roomId.toLowerCase();
+  if (roomId == word) return 95;
+  final tokens = _keywordTokens(word);
+  if (tokens.length > 1 && tokens.every(title.contains)) return 85;
+  final nick = room.nick.toLowerCase();
+  if (nick.contains(word)) return nick == word ? 75 : 70;
+  if (tokens.length > 1) {
+    final titleHits = tokens.where(title.contains).length;
+    if (titleHits > 0) return 40 + (titleHits > 3 ? 3 : titleHits) * 10;
+    if (tokens.any(nick.contains)) return 30;
+  }
+  final area = room.area.toLowerCase();
+  if (area.contains(word) || tokens.any(area.contains)) return 15;
+  return 0;
+}

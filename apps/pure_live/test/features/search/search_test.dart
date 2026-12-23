@@ -159,6 +159,44 @@ void main() {
       expect(order(SearchSortMode.smart, offline: false), ['big', 'small', 'rep']);
     });
 
+    test('smart ranking puts title keyword matches above higher-audience non-title rooms', () {
+      final exact = _room('huya', 'exact', audience: '50', title: '国服露娜教学');
+      final multi = _room('douyu', 'multi', audience: '120', title: '冲分露娜连胜国服之路');
+      final nickHit = LiveRoom(
+        platform: 'bilibili',
+        roomId: 'nick',
+        title: '日常上分中',
+        nick: '国服露娜本人',
+        liveStatus: LiveStatus.live,
+        popularity: '5000',
+        audienceMetricType: AudienceMetricType.popularity,
+      );
+      final loose = _room('douyin', 'loose', audience: '90000', title: '王者荣耀娱乐五排');
+      int audience(LiveRoom a, LiveRoom b) =>
+          LiveRoom.compareAudienceRanking(a, b, preferRealOnline: false, platformEnabled: (_) => false);
+
+      final ranked = SearchRanking.apply(
+        rooms: [loose, nickHit, multi, exact],
+        mode: SearchSortMode.smart,
+        includeOffline: true,
+        platformOrder: const ['douyin', 'huya', 'douyu', 'bilibili'],
+        audienceCompare: audience,
+        keyword: '国服 露娜',
+      );
+      expect([for (final room in ranked) room.roomId], ['multi', 'exact', 'nick', 'loose']);
+
+      final filtered = SearchRanking.apply(
+        rooms: [loose, nickHit, multi, exact],
+        mode: SearchSortMode.smart,
+        includeOffline: true,
+        platformOrder: const ['douyin', 'huya', 'douyu', 'bilibili'],
+        audienceCompare: audience,
+        keyword: '国服 露娜',
+        titleOnly: true,
+      );
+      expect([for (final room in filtered) room.roomId], ['multi', 'exact']);
+    });
+
     test('cards: audience in short form, restriction label, protocol-relative images', () {
       final data = const AudiencePolicy(preferRealOnline: false, realOnlinePlatforms: {}).cardOf(
         LiveRoom(
@@ -1104,6 +1142,34 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byType(SearchView), findsNothing);
+    });
+
+    testWidgets('title-only filter keeps matching room titles and offers recovery when empty', (tester) async {
+      await pump(tester, [
+        FakeSite(
+          'huya',
+          pages: {
+            1: [
+              _room('huya', 'loose', audience: '9000', title: '王者荣耀娱乐赛'),
+              _room('huya', 'match', audience: '50', title: '国服露娜教学局'),
+            ],
+          },
+        ),
+      ]);
+      await submit(tester, '露娜');
+      final initialCards = tester.widgetList<RoomGridCard>(find.byType(RoomGridCard)).toList();
+      expect(initialCards.map((card) => card.room.roomId), ['match', 'loose']);
+
+      await tester.tap(find.byKey(const ValueKey('search-title-only')));
+      await tester.pump();
+      final filteredCards = tester.widgetList<RoomGridCard>(find.byType(RoomGridCard)).toList();
+      expect(filteredCards.map((card) => card.room.roomId), ['match']);
+
+      await submit(tester, '绝活韩信');
+      expect(find.byKey(const ValueKey('search-no-title-match')), findsOneWidget);
+      await tester.tap(find.text('显示全部结果'));
+      await tester.pump();
+      expect(find.byType(RoomGridCard), findsNWidgets(2));
     });
   });
 }

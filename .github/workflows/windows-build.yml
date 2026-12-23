@@ -108,7 +108,7 @@ jobs:
             }
           }
           $analyzeFailed = $false
-          foreach ($pkg in @('packages/live_media', 'packages/live_player', 'packages/live_store', 'packages/live_ui', 'apps/pure_live')) {
+          foreach ($pkg in @('packages/live_core', 'packages/live_media', 'packages/live_player', 'packages/live_store', 'packages/live_ui', 'apps/pure_live')) {
             Write-Host "Analyzing $pkg..."
             Push-Location $pkg
             try {
@@ -158,11 +158,31 @@ jobs:
               Pop-Location
             }
           }
+          Push-Location 'packages/live_core'
+          try {
+            $prev = $ErrorActionPreference
+            $ErrorActionPreference = 'Continue'
+            $coreOut = dart test test/sites/bilibili_site_test.dart test/sites/douyin_site_test.dart 2>&1
+            $code = $LASTEXITCODE
+            $ErrorActionPreference = $prev
+            $coreOut | ForEach-Object { Write-Host $_ }
+            if ($code -ne 0) {
+              $failHits = $coreOut | Select-String -Pattern '❌|\[E\]|Expected:|Actual:|Error:|Exception:|StateError|FormatException|RangeError' -Context 0, 4 |
+                ForEach-Object { ($_.Line + ' :: ' + ($_.Context.PostContext -join ' ')) } |
+                Select-Object -First 8
+              $msg = if ($failHits) { ($failHits -join ' | ') } else { ($coreOut | Select-Object -Last 20) -join ' | ' }
+              if ($msg.Length -gt 3500) { $msg = $msg.Substring(0, 3500) }
+              Write-Host "::error title=Test packages/live_core::$msg"
+              throw 'Tests failed in packages/live_core'
+            }
+          } finally {
+            Pop-Location
+          }
           Push-Location 'apps/pure_live'
           try {
             $prev = $ErrorActionPreference
             $ErrorActionPreference = 'Continue'
-            $appOut = flutter test test/features/honor_of_kings/hok_catalog_test.dart test/features/home/home_test.dart test/features/settings/settings_page_test.dart 2>&1
+            $appOut = flutter test test/features/honor_of_kings/hok_catalog_test.dart test/features/home/home_test.dart test/features/search/search_test.dart test/features/settings/settings_page_test.dart 2>&1
             $code = $LASTEXITCODE
             $ErrorActionPreference = $prev
             $appOut | ForEach-Object { Write-Host $_ }

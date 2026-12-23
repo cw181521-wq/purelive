@@ -395,7 +395,8 @@ final class DouyinSite extends LiveSite
     final offset = count * ((page < 1 ? 1 : page) - 1);
     final cookie = await _cookie();
     final headers = DouyinApi.searchHeaders(text, cookie);
-    for (final (path, extra) in [
+    final hasLogin = _login().isNotEmpty;
+    for (final (path, extra, signed) in [
       (
         '/aweme/v1/web/live/search/',
         const {
@@ -404,24 +405,37 @@ final class DouyinSite extends LiveSite
           'need_filter_settings': '1',
           'list_type': 'single',
         },
+        false,
       ),
-      ('/aweme/v1/web/general/search/stream/', const <String, String>{}),
+      ('/aweme/v1/web/general/search/stream/', const <String, String>{}, false),
+      if (hasLogin)
+        (
+          '/aweme/v1/web/live/search/',
+          const {
+            'search_source': 'switch_tab',
+            'query_correct_type': '1',
+            'need_filter_settings': '1',
+            'list_type': 'single',
+          },
+          true,
+        ),
     ]) {
+      final params = {
+        'device_platform': 'webapp',
+        'aid': DouyinApi.aid,
+        'channel': 'channel_pc_web',
+        'search_channel': 'aweme_live',
+        ...extra,
+        'keyword': text,
+        'offset': '$offset',
+        'count': '$count',
+        'os_version': '10',
+      };
+      final url = signed
+          ? _signer.signedUrl(Uri.https('www.douyin.com', path), params)
+          : Uri.https('www.douyin.com', path, params);
       try {
-        final response = await _get(
-          Uri.https('www.douyin.com', path, {
-            'device_platform': 'webapp',
-            'aid': DouyinApi.aid,
-            'channel': 'channel_pc_web',
-            'search_channel': 'aweme_live',
-            ...extra,
-            'keyword': text,
-            'offset': '$offset',
-            'count': '$count',
-            'os_version': '10',
-          }),
-          headers,
-        );
+        final response = await _get(url, headers);
         final rooms = DouyinApi.searchRooms(response.text, status: response.status, headers: response.headers);
         if (rooms.isNotEmpty) return rooms;
       } on SiteError {

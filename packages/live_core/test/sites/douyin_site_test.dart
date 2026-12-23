@@ -124,6 +124,22 @@ final class _GatedHttp implements LiveHttp {
   void close() {}
 }
 
+final class _CustomSendHttp implements LiveHttp {
+  new(this.inner, this.handler);
+
+  final LiveHttp inner;
+  final Future<LiveResponse> Function(LiveRequest request) handler;
+
+  @override
+  Future<LiveResponse> send(LiveRequest request) => handler(request);
+
+  @override
+  Future<LiveStreamedResponse> open(LiveRequest request) => inner.open(request);
+
+  @override
+  void close() {}
+}
+
 /// Serves the recorded home page and one feed draw per request: a copy of
 /// S02-feed whose first [draws] rooms get new web_rids (null answers 503).
 final class _FeedDraws implements LiveHttp {
@@ -613,6 +629,61 @@ void main() {
       final rooms = await site.searchRooms(keyword, page: 2, pageSize: 20);
       expect(rooms.single.roomId, _webRid);
       expect(http.requests.single.headers['cookie'], 'sessionid=abc');
+    });
+
+    test('signed in: retries live search with a_bogus signature when unsigned answers risk control', () async {
+      final vault = MemoryCookieVault()..set('douyin', 'sessionid=abc');
+      addTearDown(vault.dispose);
+      final live = Fixture.load('douyin', 'S08-live-search-anon').url;
+      final general = Fixture.load('douyin', 'S08-general-search-anon').url;
+      final signedSuccess = _fake(
+        live.replace(queryParameters: {...live.queryParameters, 'keyword': '国服镜', 'count': '20'}).toString(),
+        body: {
+          'status_code': 0,
+          'data': [
+            {
+              'lives': {
+                'rawdata': jsonEncode({
+                  'id_str': _roomId,
+                  'status': 2,
+                  'title': '国服镜教学',
+                  'owner': {'web_rid': _webRid, 'nickname': '镜哥'},
+                }),
+              },
+            },
+          ],
+        },
+      );
+      final replay = ReplayHttp([
+        _fake(
+          live.replace(queryParameters: {...live.queryParameters, 'keyword': '国服镜', 'count': '20'}).toString(),
+          status: 403,
+          body: '',
+        ),
+        _fake(
+          general.replace(queryParameters: {...general.queryParameters, 'keyword': '国服镜', 'count': '20'}).toString(),
+          body: {'status_code': 2483},
+        ),
+        signedSuccess,
+      ], ignoredQuery: _ignored);
+      var unsignedLiveCalls = 0;
+      final http = _CustomSendHttp(replay, (request) async {
+        if (request.url.path == '/aweme/v1/web/live/search/' && !request.url.queryParameters.containsKey('a_bogus')) {
+          unsignedLiveCalls++;
+          replay.requests.add(request);
+          return LiveResponse(status: 403, headers: const {}, bytes: const [], url: request.url);
+        }
+        if (request.url.path == '/aweme/v1/web/live/search/' && request.url.queryParameters.containsKey('a_bogus')) {
+          replay.requests.add(request);
+          return LiveResponse(status: 200, headers: const {}, bytes: signedSuccess.bytes, url: request.url);
+        }
+        return replay.send(request);
+      });
+      final site = DouyinSite(http, cookies: vault, now: () => _capturedAt, random: Random(1));
+      final rooms = await site.searchRooms('国服镜', pageSize: 20);
+      expect(unsignedLiveCalls, 1);
+      expect(rooms.single.title, '国服镜教学');
+      expect(replay.requests.last.url.queryParameters.containsKey('a_bogus'), isTrue);
     });
 
     test('a blank keyword sends nothing; the page size is limited to 1–50', () async {

@@ -215,6 +215,7 @@ final class BilibiliSite extends LiveSite
     String path,
     Map<String, String> params,
     T Function(LiveResponse response) parse, {
+    String host = _liveApi,
     bool webId = false,
   }) async {
     for (var attempt = 0; ; attempt++) {
@@ -229,7 +230,7 @@ final class BilibiliSite extends LiveSite
         subKey: keys.subKey,
         wts: _now().millisecondsSinceEpoch ~/ 1000,
       );
-      final response = await _get(Uri.parse('https://$_liveApi$path?$query'), cookie);
+      final response = await _get(Uri.parse('https://$host$path?$query'), cookie);
       try {
         return (value: parse(response), session: session, cookie: cookie);
       } on RiskControl {
@@ -352,40 +353,75 @@ final class BilibiliSite extends LiveSite
     }
   }
 
-  /// Live search; [pageSize] is sent, limited to 1–50. A blank keyword
-  /// gives nothing without a request.
+  /// Live search; [pageSize] is sent, limited to 1–50. Falls back to the
+  /// WBI-signed endpoint when the unsigned endpoint answers -352 / -412. A
+  /// blank keyword gives nothing without a request.
   @override
   Future<List<LiveRoom>> searchRooms(String keyword, {int page = 1, int pageSize = 30}) async {
     final text = keyword.trim();
     if (text.isEmpty) return const [];
     final number = page < 1 ? 1 : page;
-    final response = await _unsigned(_searchUrl('live', text, number, pageSize: pageSize.clamp(1, 50)));
-    return BilibiliApi.searchRooms(response.text, page: number, status: response.status);
+    final clamped = pageSize.clamp(1, 50);
+    try {
+      final response = await _unsigned(_searchUrl('live', text, number, pageSize: clamped));
+      return BilibiliApi.searchRooms(response.text, page: number, status: response.status);
+    } on SiteError catch (first) {
+      if (first is! RateLimited && first is! RiskControl) rethrow;
+      try {
+        final result = await _signed(
+          '/x/web-interface/wbi/search/type',
+          _searchParams('live', text, number, pageSize: clamped),
+          (response) => BilibiliApi.searchRooms(response.text, page: number, status: response.status),
+          host: _api,
+        );
+        return result.value;
+      } on SiteError {
+        throw first;
+      }
+    }
   }
 
   @override
   Future<List<LiveAnchorItem>> searchAnchors(String keyword, {int page = 1, int pageSize = 30}) async {
     final text = keyword.trim();
     if (text.isEmpty) return const [];
-    final response = await _unsigned(_searchUrl('live_user', text, page < 1 ? 1 : page));
-    return BilibiliApi.searchAnchors(response.text, status: response.status);
+    final number = page < 1 ? 1 : page;
+    try {
+      final response = await _unsigned(_searchUrl('live_user', text, number));
+      return BilibiliApi.searchAnchors(response.text, status: response.status);
+    } on SiteError catch (first) {
+      if (first is! RateLimited && first is! RiskControl) rethrow;
+      try {
+        final result = await _signed(
+          '/x/web-interface/wbi/search/type',
+          _searchParams('live_user', text, number),
+          (response) => BilibiliApi.searchAnchors(response.text, status: response.status),
+          host: _api,
+        );
+        return result.value;
+      } on SiteError {
+        throw first;
+      }
+    }
   }
 
+  static Map<String, String> _searchParams(String type, String keyword, int page, {int? pageSize}) => {
+    'context': '',
+    'search_type': type,
+    'cover_type': 'user_cover',
+    'order': '',
+    'keyword': keyword,
+    'category_id': '',
+    '__refresh__': '',
+    '_extra': '',
+    'highlight': '0',
+    'single_column': '0',
+    'page': '$page',
+    'page_size': ?pageSize?.toString(),
+  };
+
   static Uri _searchUrl(String type, String keyword, int page, {int? pageSize}) =>
-      Uri.https(_api, '/x/web-interface/search/type', {
-        'context': '',
-        'search_type': type,
-        'cover_type': 'user_cover',
-        'order': '',
-        'keyword': keyword,
-        'category_id': '',
-        '__refresh__': '',
-        '_extra': '',
-        'highlight': '0',
-        'single_column': '0',
-        'page': '$page',
-        'page_size': ?pageSize?.toString(),
-      });
+      Uri.https(_api, '/x/web-interface/search/type', _searchParams(type, keyword, page, pageSize: pageSize));
 
   // Rooms ---------------------------------------------------------------------
 

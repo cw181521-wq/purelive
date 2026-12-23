@@ -211,6 +211,13 @@ class SearchOptionsBar extends StatelessWidget {
           onSelected: (value) => model.setIncludeOffline(value: value),
         ),
         if (model.mode == SearchMode.rooms) _SortButton(model: model),
+        if (model.mode == SearchMode.rooms)
+          FilterChip(
+            key: const ValueKey('search-title-only'),
+            label: Text(i18n('search_title_only')),
+            selected: model.titleOnly,
+            onSelected: (value) => model.setTitleOnly(value: value),
+          ),
         if (model.canOpenWebSearch)
           ActionChip(
             key: const ValueKey('search-web'),

@@ -462,6 +462,47 @@ void main() {
       );
       expect(await clamped.site.searchRooms('x', pageSize: 999), isEmpty);
     });
+
+    test('searchRooms falls back to WBI-signed endpoint when unsigned hits -412', () async {
+      final setup = _setup(
+        _sessionSamples,
+        extra: [
+          _synthetic(
+            'https://api.bilibili.com/x/web-interface/search/type?context=&search_type=live&cover_type=user_cover&order=&keyword=王者荣耀&category_id=&__refresh__=&_extra=&highlight=0&single_column=0&page=1&page_size=30',
+            {'code': -412, 'message': 'request blocked'},
+          ),
+          _synthetic(
+            'https://api.bilibili.com/x/web-interface/wbi/search/type?context=&search_type=live&cover_type=user_cover&order=&keyword=王者荣耀&category_id=&__refresh__=&_extra=&highlight=0&single_column=0&page=1&page_size=30',
+            {
+              'code': 0,
+              'data': {
+                'result': {
+                  'live_room': [
+                    {
+                      'roomid': 123456,
+                      'uid': 654321,
+                      'title': '<em class="keyword">王者荣耀</em> 教学局',
+                      'uname': '测试主播',
+                      'live_status': 1,
+                      'online': 1000,
+                      'cate_name': '王者荣耀',
+                    },
+                  ],
+                },
+              },
+            },
+          ),
+        ],
+      );
+      final rooms = await setup.site.searchRooms('王者荣耀');
+      expect(rooms, hasLength(1));
+      expect(rooms.single.roomId, '123456');
+      expect(rooms.single.title, '王者荣耀 教学局');
+      expect(
+        setup.http.requests.any((request) => request.url.path == '/x/web-interface/wbi/search/type'),
+        isTrue,
+      );
+    });
   });
 
   group('streams', () {

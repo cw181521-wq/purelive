@@ -87,6 +87,7 @@ final class SearchModel extends ChangeNotifier {
   Set<String> _excluded = const {};
   SearchMode _mode = SearchMode.rooms;
   bool _includeOffline = true;
+  bool _titleOnly = false;
   SearchSortMode _sort = SearchSortMode.smart;
   String _keyword = '';
   int _page = 0;
@@ -120,6 +121,9 @@ final class SearchModel extends ChangeNotifier {
 
   /// Whether offline results are shown.
   bool get includeOffline => _includeOffline;
+
+  /// Whether room results are filtered to titles containing [keyword].
+  bool get titleOnly => _titleOnly;
 
   /// The order.
   SearchSortMode get sort => _sort;
@@ -161,7 +165,15 @@ final class SearchModel extends ChangeNotifier {
   bool get hidesAllOffline =>
       !_includeOffline &&
       resultCount == 0 &&
-      (_mode == SearchMode.rooms ? _rawRooms.isNotEmpty : _rawAnchors.isNotEmpty);
+      (_mode == SearchMode.rooms ? _rawRooms.isNotEmpty : _rawAnchors.isNotEmpty) &&
+      (_mode != SearchMode.rooms || !_rawRooms.values.any((room) => room.isPlayableNow));
+
+  /// Platforms answered with rooms, but none matched [keyword] in title.
+  bool get hidesAllNonTitle =>
+      _titleOnly &&
+      _mode == SearchMode.rooms &&
+      resultCount == 0 &&
+      _rawRooms.values.any((room) => _includeOffline || room.isPlayableNow);
 
   /// Whether [site] can be searched in [mode].
   static bool supports(LiveSite site, SearchMode mode) {
@@ -244,6 +256,14 @@ final class SearchModel extends ChangeNotifier {
   void setIncludeOffline({required bool value}) {
     if (_disposed || value == _includeOffline) return;
     _includeOffline = value;
+    _apply();
+    _notify();
+  }
+
+  /// Shows only rooms whose title matches [keyword], or all platform answers.
+  void setTitleOnly({required bool value}) {
+    if (_disposed || value == _titleOnly) return;
+    _titleOnly = value;
     _apply();
     _notify();
   }
@@ -493,6 +513,8 @@ final class SearchModel extends ChangeNotifier {
       includeOffline: _includeOffline,
       platformOrder: order,
       audienceCompare: audienceCompare,
+      keyword: _keyword,
+      titleOnly: _titleOnly,
     );
     final ranks = {for (var i = 0; i < order.length; i++) order[i]: i};
     _anchors =
